@@ -1015,7 +1015,8 @@ const PROD = { date: Core.todayJ(), list: [], q: '', open: null };
 function recipeNames() { const s = new Map(); for (const r of P().prod.recipes) if (!s.has(Core.norm(r.name))) s.set(Core.norm(r.name), r.name); return [...s.values()].sort((a, b) => a.localeCompare(b, 'fa')); }
 function prodNext() {
   const n = P().prod.next;
-  return ['doc', 'build', 'use'].every(k => String(n[k]).trim() !== '' && !isNaN(+n[k])) ? { doc: +n.doc, build: +n.build, use: +n.use } : null;
+  const g = k => (String(n[k] ?? '').trim() !== '' && !isNaN(+n[k])) ? +n[k] : 1; // سکان خودش شماره می‌دهد؛ خالی = ۱
+  return { doc: g('doc'), build: g('build'), use: g('use') };
 }
 function computeProd() {
   const base = prodNext(); let i = 0, u = base ? base.use : 0;
@@ -1091,7 +1092,7 @@ function prodCard(o) {
     h('label', {}, 'تاریخ ', h('input', { class: 'date', value: o.date, onchange: e => { const v = e.target.value.trim(); if (v && !Core.parseJ(v)) { toast('تاریخ نامعتبر', 1); e.target.value = o.date; return; } it.date = v ? Core.jStr(Core.parseJ(v).j) : ''; renderProd(); } })),
     h('button', { class: 'x', title: 'حذف از لیست', onclick: () => { PROD.list.splice(PROD.list.indexOf(it), 1); renderProd(); } }, '✕'));
   const foot = h('div', { class: 'cfoot' },
-    o.nums ? h('small', { class: 'muted' }, `سند ${o.nums.doc} · ردیف ساخت ${o.nums.buildId}`) : h('small', { class: 'bad' }, o.ok ? 'شماره‌ها در تنظیمات کامل نیست' : 'تا رفع ایراد، شماره نمی‌گیرد'),
+    o.nums ? null : h('small', { class: 'bad' }, 'تا رفع ایراد، فایل ساخته نمی‌شود'),
     h('small', { class: 'muted' }, perUnit ? 'در فایل: مقدار برای یک عدد (سکان ضرب می‌کند)' : 'در فایل: مقدار کل'),
     h('button', { disabled: !o.nums, onclick: () => { try { const f = prodFile(o); download(f.name, f.xml); } catch (e) { toast(e.message, 1); } } }, 'دانلود'));
   return h('div', { class: 'card' + (o.ok ? '' : ' cbad') }, head,
@@ -1106,7 +1107,7 @@ async function prodZip() {
     for (const o of ready) { const f = prodFile(o); zip.file(f.name, f.xml); }
     const d = Core.parseJ(ready[0].date);
     download(`${safe(P().prefix || P().name)}_تولید_${safe(Core.jLabel(d.j))}.zip`, await zip.generateAsync({ type: 'blob' }));
-    if (PROD.end && confirm('شماره‌های شروع تولید برای دفعه بعد جلو برود؟\n' + `سند ${PROD.end.doc} · ساخت ${PROD.end.build} · مصرف ${PROD.end.use}`)) {
+    if (false && PROD.end && confirm('شماره‌های شروع تولید برای دفعه بعد جلو برود؟\n' + `سند ${PROD.end.doc} · ساخت ${PROD.end.build} · مصرف ${PROD.end.use}`)) {
       Object.assign(P().prod.next, PROD.end); save(); toast('شماره‌ها به‌روز شد'); renderSettings();
     }
   } catch (e) { toast(e.message, 1); }
@@ -1132,7 +1133,8 @@ function prodSettings(p) {
         h('button', { class: 'primary', onclick: () => openRecipes() }, `📋 لیست فرمول‌ها (${names.length})`),
         bad ? h('span', { class: 'bad' }, `⚠ ${bad} فرمول ایراد دارد`) : names.length ? h('span', { class: 'ok' }, '✓ همه فرمول‌ها سالم') : null),
       h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: R.perUnit !== false, onchange: e => { R.perUnit = e.target.checked; save(); renderProd(); } }), 'در فایل مقدار مواد برای یک عدد نوشته شود (مثل نمونه سکان)')),
-    sec('شماره‌های بعدی تولید',
+    h('details', { class: 'sec' }, h('summary', {}, 'پیشرفته: شماره‌های داخل فایل (لازم نیست پر شود)'),
+      h('p', { class: 'muted' }, 'سکان شماره سند و ردیف‌ها را خودش می‌دهد و این‌ها را نمی‌خواند. خالی بماند، ۱ نوشته می‌شود.'),
       h('div', { class: 'row' }, ...[['doc', 'شماره سند'], ['build', 'ردیف ساخت (build id)'], ['use', 'ردیف مصرف (use id)']]
         .map(([k, l]) => field(l, () => nx[k], v => { nx[k] = Core.digits(v); }, { cls: 'sm', after: renderProd })))),
     sec('نیمه‌آماده‌ها و بازده',
