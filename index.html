@@ -1022,7 +1022,8 @@ const PROD = { date: Core.todayJ(), list: [], q: '', open: null };
 function recipeNames() { const s = new Map(); for (const r of P().prod.recipes) if (!s.has(Core.norm(r.name))) s.set(Core.norm(r.name), r.name); return [...s.values()].sort((a, b) => a.localeCompare(b, 'fa')); }
 function prodNext() {
   const n = P().prod.next;
-  const g = k => (String(n[k] ?? '').trim() !== '' && !isNaN(+n[k])) ? +n[k] : 1; // سکان خودش شماره می‌دهد؛ خالی = ۱
+  const D = { doc: 557, build: 234, use: 433 }; // آخرین شماره‌هایی که در سکان جواب داد
+  const g = k => (String(n[k] ?? '').trim() !== '' && !isNaN(+n[k])) ? +n[k] : D[k];
   return { doc: g('doc'), build: g('build'), use: g('use') };
 }
 function computeProd() {
@@ -1114,7 +1115,7 @@ async function prodZip() {
     for (const o of ready) { const f = prodFile(o); zip.file(f.name, f.xml); }
     const d = Core.parseJ(ready[0].date);
     download(`${safe(P().prefix || P().name)}_تولید_${safe(Core.jLabel(d.j))}.zip`, await zip.generateAsync({ type: 'blob' }));
-    if (false && PROD.end && confirm('شماره‌های شروع تولید برای دفعه بعد جلو برود؟\n' + `سند ${PROD.end.doc} · ساخت ${PROD.end.build} · مصرف ${PROD.end.use}`)) {
+    if (PROD.end && confirm('شماره‌های شروع تولید برای دفعه بعد جلو برود؟\n' + `سند ${PROD.end.doc} · ساخت ${PROD.end.build} · مصرف ${PROD.end.use}`)) {
       Object.assign(P().prod.next, PROD.end); save(); toast('شماره‌ها به‌روز شد'); renderSettings();
     }
   } catch (e) { toast(e.message, 1); }
@@ -1140,8 +1141,8 @@ function prodSettings(p) {
         h('button', { class: 'primary', onclick: () => openRecipes() }, `📋 لیست فرمول‌ها (${names.length})`),
         bad ? h('span', { class: 'bad' }, `⚠ ${bad} فرمول ایراد دارد`) : names.length ? h('span', { class: 'ok' }, '✓ همه فرمول‌ها سالم') : null),
       h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: R.perUnit !== false, onchange: e => { R.perUnit = e.target.checked; save(); renderProd(); } }), 'در فایل مقدار مواد برای یک عدد نوشته شود (مثل نمونه سکان)')),
-    h('details', { class: 'sec' }, h('summary', {}, 'پیشرفته: شماره‌های داخل فایل (لازم نیست پر شود)'),
-      h('p', { class: 'muted' }, 'سکان شماره سند و ردیف‌ها را خودش می‌دهد و این‌ها را نمی‌خواند. خالی بماند، ۱ نوشته می‌شود.'),
+    sec('شماره‌های داخل فایل تولید',
+      h('p', { class: 'muted' }, 'سکان شماره سند را خودش می‌دهد، ولی ردیف ساخت و مصرف باید عدد معتبر باشد. خالی بماند، آخرین شماره‌های سالم (۵۵۷ / ۲۳۴ / ۴۳۳) استفاده می‌شود و بعد از هر خروجی جلو می‌رود.'),
       h('div', { class: 'row' }, ...[['doc', 'شماره سند'], ['build', 'ردیف ساخت (build id)'], ['use', 'ردیف مصرف (use id)']]
         .map(([k, l]) => field(l, () => nx[k], v => { nx[k] = Core.digits(v); }, { cls: 'sm', after: renderProd })))),
     sec('نیمه‌آماده‌ها و بازده',
