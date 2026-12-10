@@ -899,10 +899,11 @@ async function syncSekan() {
   const p = P(), db = (p.sekanDb || '').trim();
   if (!db) return toast('اسم دیتابیس سکان را بنویس (مثلاً kafe)', 1);
   let d;
+  if (!(await ensureBridge())) return;
   try {
     const r = await fetch(`http://localhost:8765/data?db=${encodeURIComponent(db)}`, { cache: 'no-store' });
     d = await r.json();
-  } catch (e) { return toast('به SekanBridge وصل نشد؛ برنامه‌اش باز است؟', 1); }
+  } catch (e) { return toast('دریافت از سکان ناموفق بود', 1); }
   if (!d || !d.ok) return toast('خطای سکان: ' + ((d && d.error) || '؟'), 1);
   const fix = s => String(s ?? '').trim();
   p.kala = d.kala.map(k => ({ code: +k.code, name: fix(k.name), desc: fix(k.desc), unit1: fix(k.unit1) || 'عدد', unit2: fix(k.unit2), ratio: +k.ratio || 0, sell: +k.sell || 0 }));
@@ -922,7 +923,19 @@ function sekanDbPick(p) {
     h('option', { value: '' }, list.length ? '— دفتر سکان را انتخاب کن —' : '(SekanBridge باز نیست)'),
     ...list.map(n => { const used = Object.values(DB.profiles).find(q => q !== p && q.sekanDb === n); return h('option', { value: n, selected: n === p.sekanDb }, n + (used ? `  (پروفایل ${used.name})` : '')); }));
   return h('label', { class: 'fld' }, h('span', {}, 'دفتر سکان این پروفایل'), sel,
-    h('button', { title: 'به‌روزرسانی لیست دفترها', onclick: () => { SEKAN_DBS = null; SEKAN_PING = false; renderSettings(); } }, '🔄'));
+    h('button', { title: 'به‌روزرسانی لیست دفترها', onclick: async () => { const d = await ensureBridge(); if (d) { SEKAN_DBS = d.dbs; renderSettings(); } } }, '🔄'));
+}
+
+async function pingBridge() {
+  try { const r = await fetch('http://localhost:8765/ping', { cache: 'no-store' }); const d = await r.json(); return d.ok ? d : null; } catch (e) { return null; }
+}
+// starts SekanBridge in background through the sekanbridge:// link (installed by install.bat), then waits for it
+async function ensureBridge() {
+  let d = await pingBridge(); if (d) return d;
+  toast('در حال روشن کردن SekanBridge…');
+  const f = h('iframe', { style: 'display:none', src: 'sekanbridge://start' }); document.body.append(f); setTimeout(() => f.remove(), 3000);
+  for (let i = 0; i < 25; i++) { await new Promise(r => setTimeout(r, 1000)); d = await pingBridge(); if (d) { toast('SekanBridge وصل شد'); return d; } }
+  toast('SekanBridge روشن نشد؛ install.bat را روی این کامپیوتر اجرا کرده‌ای؟', 1); return null;
 }
 </script>
 <script>// ================= LIST MODALS =================
