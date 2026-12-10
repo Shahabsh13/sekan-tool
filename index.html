@@ -838,7 +838,7 @@ function renderSettings() {
       h('button', { onclick: () => { const n = prompt('نام پروفایل جدید:'); if (!n) return; const id = 'p' + Date.now(); DB.profiles[id] = newProfile(n); DB.active = id; save(); SALES.rows = null; renderAll(); } }, '+ پروفایل جدید'),
       h('button', { class: 'danger', onclick: () => { if (Object.keys(DB.profiles).length < 2) return toast('حداقل یک پروفایل لازم است', 1); if (!confirm(`پروفایل «${p.name}» حذف شود؟`)) return; delete DB.profiles[DB.active]; DB.active = Object.keys(DB.profiles)[0]; save(); SALES.rows = null; renderAll(); } }, 'حذف پروفایل')),
     h('div', { class: 'row' },
-      field('دیتابیس سکان', () => p.sekanDb || '', v => { p.sekanDb = v.trim(); }),
+      sekanDbPick(p),
       h('button', { class: 'primary', onclick: () => syncSekan() }, '🔌 دریافت از سکان'),
       h('span', { class: 'muted' }, p.sekanAt ? `آخرین دریافت: ${new Date(p.sekanAt).toLocaleString('fa-IR')}` + (p.sekanNext ? ` · شماره بعدی در سکان: سند مبنا ${p.sekanNext.mabna}، ساخت ${p.sekanNext.build}، مصرف ${p.sekanNext.use}` : '') : 'برای دریافت مستقیم، SekanBridge را روی کامپیوتر سکان باز کن')),
     h('div', { class: 'row' },
@@ -912,6 +912,17 @@ async function syncSekan() {
   save(); SALES.rows = null; renderAll();
   const neg = Object.values(p.stock).filter(v => v < 0).length;
   toast(`از سکان: ${p.kala.length} کالا، ${p.persons.length} شخص، ${neg} کالای منفی`);
+}
+
+let SEKAN_DBS = null, SEKAN_PING = false;
+function sekanDbPick(p) {
+  if (!SEKAN_DBS && !SEKAN_PING) { SEKAN_PING = true; fetch('http://localhost:8765/ping', { cache: 'no-store' }).then(r => r.json()).then(d => { if (d.ok) { SEKAN_DBS = d.dbs; if (SETTAB === 'gen') renderSettings(); } }).catch(() => {}); }
+  const list = [...new Set([...(SEKAN_DBS || []), ...(p.sekanDb ? [p.sekanDb] : [])])];
+  const sel = h('select', { onchange: e => { p.sekanDb = e.target.value; save(); renderSettings(); } },
+    h('option', { value: '' }, list.length ? '— دفتر سکان را انتخاب کن —' : '(SekanBridge باز نیست)'),
+    ...list.map(n => { const used = Object.values(DB.profiles).find(q => q !== p && q.sekanDb === n); return h('option', { value: n, selected: n === p.sekanDb }, n + (used ? `  (پروفایل ${used.name})` : '')); }));
+  return h('label', { class: 'fld' }, h('span', {}, 'دفتر سکان این پروفایل'), sel,
+    h('button', { title: 'به‌روزرسانی لیست دفترها', onclick: () => { SEKAN_DBS = null; SEKAN_PING = false; renderSettings(); } }, '🔄'));
 }
 </script>
 <script>// ================= LIST MODALS =================
