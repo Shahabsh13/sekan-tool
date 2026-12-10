@@ -1042,7 +1042,7 @@ function computeProd() {
 function prodFile(o) {
   const d = Core.parseJ(o.date); if (!d) throw new Error('تاریخ نامعتبر');
   const xml = Core.buildProd(o.res, o.it.qty, { ...o.nums, access: Core.nowStamp() }, d.g, P().prod.perUnit !== false);
-  return { name: `${safe(P().prefix || P().name)}_Tolid_${safe(Core.jLabel(d.j))}_${safe(o.res.product.name)}_${o.it.qty}.Foxml`, xml };
+  return { name: `${safe(P().prefix || P().name)}_MixBuildFrmBuild1_${safe(Core.jLabel(d.j))}_${safe(o.res.product.name)}_${o.it.qty}.Foxml`, xml };
 }
 function renderProd() {
   const root = $('#prodBody'); if (!root) return; root.innerHTML = '';
