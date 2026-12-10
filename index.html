@@ -136,6 +136,7 @@ tr.off td{opacity:.45}
       <label>تاریخ تولید: <input id="prodDate" class="date"></label>
       <span class="sp"></span>
       <button id="fillSales">📥 پر کردن از فروش</button>
+      <button id="fillNeg">📉 منفی‌های سکان</button>
       <button id="prodClear" class="danger" hidden>🗑 پاک کردن لیست</button>
     </div>
     <div id="prodBody"></div>
@@ -1176,6 +1177,7 @@ $('#prodDate').addEventListener('change', e => {
   PROD.date = Core.jStr(Core.parseJ(v).j); e.target.value = PROD.date; renderProd();
 });
 $('#fillSales').addEventListener('click', () => { PROD.fromSales = false; fillFromSales(); });
+$('#fillNeg').addEventListener('click', () => fillFromStock());
 $('#prodClear').addEventListener('click', () => { PROD.list = []; PROD.unmatched = null; PROD.fromSales = false; renderProd(); toast('لیست پاک شد'); });
 
 // ---- production settings ----
@@ -1263,6 +1265,37 @@ function semiCard(items) {
 }
 
 renderAll();
+
+// ---- production from negative stock read live from Sekan (via SekanBridge) ----
+async function fillFromStock() {
+  const p = P(), R = p.prod;
+  if (!p.sekanDb) return toast('اول در تنظیمات، دفتر سکان این پروفایل را انتخاب کن', 1);
+  if (!R.recipes.length) return toast('هنوز فرمولی وارد نشده', 1);
+  if (!(await ensureBridge())) return;
+  try {
+    const d = await (await fetch(`http://localhost:8765/stock?db=${encodeURIComponent(p.sekanDb)}`, { cache: 'no-store' })).json();
+    if (!d.ok) throw new Error(d.error);
+    p.stock = {}; for (const s of d.stock) p.stock[+s.code] = +s.qty; save();
+  } catch (e) { return toast('دریافت موجودی از سکان ناموفق بود', 1); }
+  const kByCode = new Map(p.kala.map(k => [k.code, k]));
+  const key = s => Core.norm(s).replace(/ /g, '');
+  const names = recipeNames(), byName = new Map(names.map(n => [key(n), n]));
+  const list = [], unmatched = [];
+  for (const [code, q] of Object.entries(p.stock)) {
+    if (!(q < 0)) continue;
+    const k = kByCode.get(+code); if (!k) continue;
+    const m = R.salesMap[Core.norm(k.name)];
+    if (m === '-') continue;
+    const rn = (m && byName.get(key(m))) || byName.get(key(k.name));
+    const qty = +(-q).toFixed(3);
+    if (rn) list.push({ name: rn, qty, date: '' }); else unmatched.push({ pos: '', name: k.name, qty });
+  }
+  if (PROD.list.length && !confirm('لیست تولید فعلی با منفی‌های سکان جایگزین شود؟')) return;
+  PROD.list = list; PROD.unmatched = null; PROD.fromSales = false; PROD.negSkipped = unmatched.length;
+  PROD.date = Core.todayJ(); $('#prodDate').value = PROD.date;
+  renderProd();
+  toast(`${list.length} محصول منفی فرمول داشت و به لیست تولید اضافه شد` + (unmatched.length ? ` · ${unmatched.length} کالای منفی بدون فرمول (مواد اولیه یا فرمول‌نشده)` : ''));
+}
 
 // ================= BANK DEPOSITS -> SALES =================
 const BANK = { rows: [], busy: false, log: '' };
