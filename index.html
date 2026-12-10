@@ -570,6 +570,11 @@ const Core = (() => {
     R._semi = { v: R.recipes, k: P.kala, y: JSON.stringify(R.yields || {}) + JSON.stringify(R.itemMap) + JSON.stringify(R.prodMap), map };
     return map;
   }
+  function pieceGrams(desc) {
+    if (!desc) return 0;
+    const d = String(desc).replace(/[۰-۹]/g, c => '۰۱۲۳۴۵۶۷۸۹'.indexOf(c)).replace(/[٠-٩]/g, c => '٠١٢٣٤٥٦٧٨٩'.indexOf(c));
+    const x = d.match(/عدد[^\s\d]*\s*([\d.]+)\s*گرم/); return x ? +x[1] : 0;
+  }
   function resolveRecipe(P, rec, raw) {
     const R = P.prod;
     const pr = resolveKala(P, rec.name, rec.code, R.prodMap);
@@ -577,8 +582,10 @@ const Core = (() => {
     const f = !raw && semi && semi.yield > 0 ? 1 / semi.yield : 1;
     const items = rec.items.map((it, i) => {
       const r = resolveKala(P, it.name, it.code, R.itemMap);
-      const uw = r.k && it.unit && norm(it.unit) !== norm(r.k.unit1) ? `واحد فرمول «${it.unit}» ولی در سکان «${r.k.unit1}»` : null;
-      return { idx: i, name: it.name, unit: it.unit, qty: +(it.qty * f).toFixed(6), k: r.k, uwarn: uw, err: r.err || (it.qty > 0 ? null : 'مقدار صفر') };
+      let uw = r.k && it.unit && norm(it.unit) !== norm(r.k.unit1) ? `واحد فرمول «${it.unit}» ولی در سکان «${r.k.unit1}»` : null;
+      let m = 1, conv = null;
+      if (uw && /عدد/.test(norm(it.unit)) && /گرم/.test(norm(r.k.unit1))) { const g = pieceGrams(r.k.desc); if (g) { m = g; conv = `هر عدد ${g} گرم (از مشخصات کالا)`; uw = null; } }
+      return { idx: i, name: it.name, unit: it.unit, qty: +(it.qty * f * m).toFixed(6), k: r.k, uwarn: uw, conv, err: r.err || (it.qty > 0 ? null : 'مقدار صفر') };
     });
     return { rec, product: pr.k, perr: pr.err, items, semi: semi || null, ok: !pr.err && items.length > 0 && items.every(x => !x.err) };
   }
@@ -603,7 +610,7 @@ const Core = (() => {
   }
 
   return { semiInfo, parseRecipes, pickRecipe, resolveRecipe, resolveKala, buildProd, formDte,
-    norm, num, digits, g2j, j2g, parseJ, jStr, jLabel, todayJ, sekanDte, nowStamp, buildSale, parseKala, parsePersons, parseSales, groupSales, setv, SALE_COLS };
+    norm, num, digits, g2j, j2g, parseJ, jStr, jLabel, todayJ, sekanDte, nowStamp, buildSale, parseKala, pieceGrams, parsePersons, parseSales, groupSales, setv, SALE_COLS };
 })();
 if (typeof module !== 'undefined') module.exports = Core;
 </script>
@@ -929,8 +936,8 @@ function openKala() {
           if (p.kala.some(k => k.code === code)) return toast('این کد قبلاً هست', 1);
           p.kala.push({ code, name, desc: '', unit1: f.u1.value.trim() || 'عدد', unit2: f.u2.value.trim(), ratio: Core.num(f.r.value) || (f.u2.value.trim() === 'کیلوگرم' ? 1000 : 0) });
           listsChanged(); toast('اضافه شد'); renderModal(); } }, 'افزودن')),
-      ...searchTable(KS, ['کد', 'نام کالا', 'واحد ۱', 'واحد ۲', 'نسبت', ''], () => p.kala.map(k => ({ text: Core.norm(k.code + ' ' + k.name),
-        cells: [k.code, k.name, k.unit1, k.unit2 || '—', k.ratio || '—', h('button', { class: 'x', title: 'حذف', onclick: () => { if (!confirm(`«${k.name}» حذف شود؟`)) return; p.kala.splice(p.kala.indexOf(k), 1); listsChanged(); renderModal(); } }, '✕')] }))));
+      ...searchTable(KS, ['کد', 'نام کالا', 'مشخصات', 'واحد ۱', 'واحد ۲', 'نسبت', ''], () => p.kala.map(k => ({ text: Core.norm(k.code + ' ' + k.name + ' ' + (k.desc || '')),
+        cells: [k.code, k.name, k.desc || '—', k.unit1, k.unit2 || '—', k.ratio || '—', h('button', { class: 'x', title: 'حذف', onclick: () => { if (!confirm(`«${k.name}» حذف شود؟`)) return; p.kala.splice(p.kala.indexOf(k), 1); listsChanged(); renderModal(); } }, '✕')] }))));
   });
 }
 // ---- persons ----
@@ -948,7 +955,7 @@ function openPersons() {
           if (!code || !name) return toast('کد و نام لازم است', 1);
           if (p.persons.some(k => k.code === code)) return toast('این کد قبلاً هست', 1);
           p.persons.push({ code, name, group: f.g.value.trim() }); listsChanged(); toast('اضافه شد'); renderModal(); } }, 'افزودن')),
-      ...searchTable(PS, ['کد', 'عنوان حساب', 'گروه', ''], () => p.persons.map(k => ({ text: Core.norm(k.code + ' ' + k.name),
+      ...searchTable(PS, ['کد', 'عنوان حساب', 'گروه', ''], () => p.persons.map(k => ({ text: Core.norm(k.code + ' ' + k.name + ' ' + (k.desc || '')),
         cells: [k.code, k.name, k.group || '—', h('button', { class: 'x', title: 'حذف', onclick: () => { if (!confirm(`«${k.name}» حذف شود؟`)) return; p.persons.splice(p.persons.indexOf(k), 1); listsChanged(); renderModal(); } }, '✕')] }))));
   });
 }
@@ -1080,7 +1087,7 @@ function prodCard(o) {
         : h('span', {}, x.k.name, ' ', h('small', { class: 'muted' }, x.k.code))),
       h('td', { class: 'n' }, fmtQ(x.qty)),
       h('td', { class: 'n' }, h('b', {}, fmtQ(+(x.qty * it.qty).toFixed(6)))),
-      h('td', {}, x.uwarn ? h('span', { class: 'uw', title: x.uwarn }, '⚠ ' + x.k.unit1) : (x.k ? x.k.unit1 : x.unit))));
+      h('td', {}, x.uwarn ? h('span', { class: 'uw', title: x.uwarn }, '⚠ ' + x.k.unit1) : x.conv ? h('span', { class: 'ok', title: x.conv }, x.k.unit1 + ' ✓') : (x.k ? x.k.unit1 : x.unit))));
   }
   const head = h('div', { class: 'chead' },
     h('div', { class: 'who' }, res.product ? h('b', {}, res.product.name) : h('span', {}, h('b', { class: 'bad' }, it.name), ' ',
