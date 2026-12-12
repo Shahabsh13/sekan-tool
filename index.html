@@ -113,7 +113,7 @@ tr.off td{opacity:.45}
   <nav class="tabs">
     <button class="tab on" data-page="pSales">فروش</button>
     <button class="tab" data-page="pProd">تولید</button>
-    <button class="tab" data-page="pBank" hidden>واریزی‌ها</button>
+    <button class="tab" data-page="pBank">واریزی‌ها</button>
     <button class="tab" data-page="pSet">تنظیمات</button>
     <button class="tab" data-page="pHelp">راهنما</button>
   </nav>
@@ -616,6 +616,83 @@ const Core = (() => {
     norm, num, digits, g2j, j2g, parseJ, jStr, jLabel, todayJ, sekanDte, nowStamp, buildSale, parseKala, pieceGrams, parsePersons, parseSales, groupSales, setv, SALE_COLS };
 })();
 if (typeof module !== 'undefined') module.exports = Core;
+</script>
+<script>// ===== Stmt: bank statement parsing + classification (pure, no DOM) =====
+const Stmt = (() => {
+  const N = s => (typeof Core !== 'undefined' ? Core : require('./core.js')).norm(s);
+  const C = () => (typeof Core !== 'undefined' ? Core : require('./core.js'));
+  const CATS = { sale: 'فروش', shaparak: 'شاپرک', loan: 'وام', personal: 'شخصی', fee: 'کارمزد', out: 'برداشت', review: 'بررسی' };
+  const DEF_RULES = {
+    shaparak: ['شاپرک', 'پایانه', 'پوز', 'تجمیعی'],
+    loan: ['وام', 'تسهیلات', 'قسط', 'اعطای', 'سود سپرده'],
+    personal: ['بدهی', 'بابا', 'خودپرداز', 'همراه بانک', 'قرض'],
+    fee: ['کارمزد'],
+    review: ['-بانک ', 'بانک پاسارگاد', 'بانک ملت', 'بانک ملی']
+  };
+  const BANKS = ['ملت', 'صادرات', 'کشاورزی', 'ملی', 'سپه', 'تجارت', 'رفاه', 'سامان', 'پاسارگاد', 'مسکن', 'رسالت', 'مهر', 'شهر', 'سپهر'];
+
+  function findHeader(rows) {
+    for (let i = 0; i < Math.min(rows.length, 40); i++) {
+      const r = rows[i].map(c => N(c));
+      const has = re => r.findIndex(c => re.test(c));
+      const d = has(/^تاریخ/), inn = has(/واریز$|^واریز|بستانکار/), out = has(/برداشت|بدهکار/);
+      if (d >= 0 && inn >= 0 && out >= 0) {
+        const col = re => { const k = r.findIndex(c => re.test(c)); return k; };
+        return { i, date: d, time: col(/^زمان|^ساعت/), inn: r.findIndex(c => /^واریز$|بستانکار/.test(c)) >= 0 ? r.findIndex(c => /^واریز$|بستانکار/.test(c)) : inn,
+          out, desc: col(/^شرح/), type: col(/نوع تراکنش/), party: col(/واریز ?کننده|ذی ?نفع|ذیتفع/), doc: col(/شماره سند|سریال|پیگیری/) };
+      }
+    }
+    return null;
+  }
+  // rows: array of arrays (one sheet). Returns {bank, owner, from, to, tx:[...]}
+  function parse(rows, fileName = '') {
+    const h = findHeader(rows); if (!h) return null;
+    const top = rows.slice(0, h.i).map(r => r.map(N).join(' ')).join(' ') + ' ' + N(fileName);
+    let bank = BANKS.find(b => top.includes(b)) || '';
+    if (/سپهر/.test(top)) bank = 'صادرات';
+    if (!bank && rows[h.i].some(c => /کد حسابگری/.test(N(c)))) bank = 'ملت';
+    let owner = '';
+    for (const r of rows.slice(0, h.i)) { const k = r.findIndex(c => /صاحب حساب/.test(N(c))); if (k >= 0) owner = N(r.slice(k + 1).find(c => N(c)) || ''); }
+    const tx = [];
+    for (const r of rows.slice(h.i + 1)) {
+      const d = C().parseJ(N(r[h.date]).split(' ')[0]); if (!d) continue;
+      const inn = C().num(r[h.inn]), out = C().num(r[h.out]); if (!inn && !out) continue;
+      const desc = [h.type >= 0 ? N(r[h.type]) : '', h.desc >= 0 ? N(r[h.desc]) : ''].filter(Boolean).join(' | ');
+      tx.push({ bank, date: C().jStr(d.j), time: h.time >= 0 ? N(r[h.time]) : '', amount: inn || out, dir: inn ? 'in' : 'out',
+        desc, party: h.party >= 0 ? N(r[h.party]) : '', doc: h.doc >= 0 ? N(r[h.doc]) : '' });
+    }
+    for (const t of tx) { t.kind = kindOf(t.desc); t.who = whoOf(t); t.id = [t.bank, t.date, t.time, t.amount, t.dir, t.doc].join('~'); }
+    tx.sort((a, b) => (a.date + a.time < b.date + b.time ? -1 : 1));
+    return { bank, owner, from: tx.length ? tx[0].date : '', to: tx.length ? tx[tx.length - 1].date : '', tx };
+  }
+  function kindOf(d) {
+    for (const [re, k] of [[/کارت به کارت|انتقال کارت/, 'کارت به کارت'], [/شاپرک/, 'شاپرک'], [/ساتنا/, 'ساتنا'], [/^پل|حواله پل|\bپل\d/, 'پل'], [/پایا|ACH/, 'پایا'], [/دیما/, 'دیما'], [/همراه ?بانک|اینترنتی/, 'اینترنتی'], [/خودپرداز/, 'خودپرداز'], [/کارمزد/, 'کارمزد']])
+      if (re.test(d)) return k;
+    return 'سایر';
+  }
+  function whoOf(t) {
+    const d = t.desc.replace(/^.*\| */, '');
+    let m = d.match(/[-\/]\s*([^\-\/|]+)$/);
+    if (m && !/^\d|^IR/.test(m[1].trim())) return m[1].trim();
+    m = d.match(/از\s+(.+)$/); if (m && !/\d{6,}/.test(m[1])) return m[1].trim();
+    return '';
+  }
+  // rules: {shaparak:[],loan:[],personal:[],fee:[],review:[]}, people: {who: cat}
+  function classify(t, rules, people, owner) {
+    if (t.manual) return t.cat;
+    if (t.dir === 'out') return /^کارمزد/.test(t.desc) ? 'fee' : 'out';
+    if (t.who && people[t.who]) return people[t.who];
+    const has = k => (rules[k] || []).map(N).filter(Boolean).find(w => t.desc.includes(w) || (t.who && t.who.includes(w)));
+    if (/^کارمزد/.test(t.desc)) return 'fee';
+    for (const k of ['shaparak', 'loan', 'personal']) { const w = has(k); if (w) { t.why = w; return k; } }
+    const sur = N(owner).split(' ').filter(w => w.length > 2).pop();
+    if (sur && (t.desc.includes(sur) || t.who.includes(sur))) { t.why = 'هم‌نام صاحب حساب'; return 'personal'; }
+    const w = has('review'); if (w) { t.why = w; return 'review'; }
+    t.why = ''; return 'sale';
+  }
+  return { parse, classify, CATS, DEF_RULES };
+})();
+if (typeof module !== 'undefined') module.exports = Stmt;
 </script>
 <script>// ===== UI =====
 const $ = (s, el = document) => el.querySelector(s);
@@ -1267,7 +1344,7 @@ function semiCard(items) {
     h('small', { class: 'muted' }, 'اگر این‌ها را جدا و دسته‌ای می‌سازی، تولیدشان نکن؛ فقط از موجودی‌شان کم می‌شود.'));
 }
 
-renderAll();
+
 
 // ---- production from negative stock read live from Sekan (via SekanBridge) ----
 async function fillFromStock() {
@@ -1310,52 +1387,34 @@ async function refreshSekanNext() {
   } catch (e) { return false; }
 }
 
-// ================= BANK DEPOSITS -> SALES =================
-const BANK = { rows: [], busy: false, log: '' };
+// ================= BANK STATEMENT REVIEW =================
+const BANK = { busy: false, log: '', f: { cat: 'in', bank: '', q: '' }, toman: true };
 function newBank() {
-  return { key: '', model: 'gemini-2.5-flash', mask: 18, toman: false, kala: '', cust: '', recv: '', babat: '',
-    skip: ['شاپرک', 'سود', 'کالابرگ', 'کالا برگ'], prices: {} };
+  return { key: '', model: 'gemini-2.5-flash', mask: 18, owner: '', rules: JSON.parse(JSON.stringify(Stmt.DEF_RULES)), people: {}, tx: [] };
 }
-const B = () => { const p = P(); p.bank = Object.assign(newBank(), p.bank || {}); return p.bank; };
-
-// ---- prices ----
-function priceOn(date) {
-  const pr = B().prices, d = Core.parseJ(date); if (!d) return null;
-  const key = Core.jStr(d.j);
-  if (pr[key]) return { fi: pr[key], day: key, exact: true };
-  const prev = Object.keys(pr).filter(k => k < key).sort().pop();
-  return prev ? { fi: pr[prev], day: prev, exact: false } : null;
+const B = () => { const p = P(); p.bank = Object.assign(newBank(), p.bank || {}); if (!p.bank.rules || Array.isArray(p.bank.rules)) p.bank.rules = JSON.parse(JSON.stringify(Stmt.DEF_RULES)); return p.bank; };
+const CAT_COL = { sale: '#1b8a4b', shaparak: '#8a6d1b', loan: '#7a3db8', personal: '#b8443d', fee: '#888', out: '#555', review: '#d07a00' };
+function reclass() { const b = B(); for (const t of b.tx) t.cat = Stmt.classify(t, b.rules, b.people, b.owner); }
+function addTx(list) {
+  const b = B(), have = new Set(b.tx.map(t => t.id)); let n = 0;
+  for (const t of list) { if (have.has(t.id)) continue; have.add(t.id); b.tx.push(t); n++; }
+  b.tx.sort((x, y) => (x.date + x.time < y.date + y.time ? -1 : 1)); reclass(); save(); return n;
 }
-function addPrices(pairs) {
-  const pr = B().prices; let n = 0;
-  for (const [d, v] of pairs) { const j = Core.parseJ(d), f = Core.num(v); if (j && f > 0 && !pr[Core.jStr(j.j)]) { pr[Core.jStr(j.j)] = f; n++; } }
-  save(); return n;
+async function importStatement(files) {
+  const b = B(); let added = 0, found = 0, banks = [];
+  for (const f of files) {
+    const wb = XLSX.read(await f.arrayBuffer(), { type: 'array' }); let ok = false;
+    for (const sn of wb.SheetNames) {
+      const r = Stmt.parse(XLSX.utils.sheet_to_json(wb.Sheets[sn], { header: 1, raw: true, defval: '' }), f.name);
+      if (!r || !r.tx.length) continue; ok = true;
+      if (r.owner && !b.owner) b.owner = r.owner;
+      if (!r.bank) { const g = prompt(`بانک فایل «${f.name}» تشخیص داده نشد. اسم بانک؟`, ''); r.tx.forEach(t => { t.bank = g || '؟'; t.id = t.bank + t.id; }); }
+      found += r.tx.length; added += addTx(r.tx); banks.push(r.tx[0].bank);
+    }
+    if (!ok) toast(`در «${f.name}» جدول تراکنش پیدا نشد (ستون تاریخ/واریز/برداشت)`, 1);
+  }
+  renderBank(); if (found) toast(`${found} تراکنش خوانده شد (${[...new Set(banks)].join('، ')})، ${added} ردیف جدید`);
 }
-async function pricesFromExcel(file) {
-  const rows = await readRows(file);
-  const hi = rows.findIndex(r => r.filter(c => String(c).trim()).length >= 3); if (hi < 0) throw new Error('جدولی پیدا نشد');
-  const head = rows[hi].map(c => String(c).trim());
-  const guess = re => head.findIndex(c => re.test(c));
-  const dlg = h('div', { class: 'overlay' }, h('div', { class: 'mbox' }, h('div', { class: 'mhead' }, h('b', {}, 'ستون‌های اکسل نوید')), h('div', { class: 'mbody' },
-    ...[['bDate', 'ستون تاریخ', guess(/تاریخ/)], ['bPrice', 'ستون قیمت (فی)', guess(/^فی|قیمت|مبلغ واحد/)], ['bName', 'ستون نام کالا', guess(/کالا|شرح/)]]
-      .map(([id, l, g]) => h('label', { class: 'fld' }, h('span', {}, l), h('select', { id }, h('option', { value: -1 }, '—'), ...head.map((c, i) => h('option', { value: i, selected: i === g }, c || `ستون ${i + 1}`))))),
-    h('label', { class: 'fld' }, h('span', {}, 'فقط ردیف‌هایی که اسم کالا شامل این است'), h('input', { id: 'bFilter', value: 'مرغ' })),
-    h('div', { class: 'row' },
-      h('button', { class: 'primary', onclick: () => {
-        const di = +$('#bDate').value, pi = +$('#bPrice').value, ni = +$('#bName').value, f = Core.norm($('#bFilter').value);
-        if (di < 0 || pi < 0) return toast('ستون تاریخ و قیمت را انتخاب کن', 1);
-        const pairs = [];
-        for (const r of rows.slice(hi + 1)) {
-          if (ni >= 0 && f && !Core.norm(r[ni]).includes(f)) continue;
-          let d = r[di]; if (typeof d === 'number') continue;
-          pairs.push([String(d).split(' ')[0], r[pi]]);
-        }
-        const n = addPrices(pairs); dlg.remove(); renderBank(); toast(`${n} روز قیمت اضافه شد (روزی یک قیمت، اولین قیمت هر روز)`);
-      } }, 'وارد کن'),
-      h('button', { onclick: () => dlg.remove() }, 'انصراف')))));
-  document.body.append(dlg);
-}
-
 // ---- image -> rows (Gemini) ----
 function maskImage(file, pct) {
   return new Promise((res, rej) => {
@@ -1380,7 +1439,7 @@ const PROMPT = `این عکس یک صفحه از صورتحساب بانکی ا�
 - type: کارت به کارت/انتقال کارت/پایا/ساتنا از شخص = "card"؛ واریز پایانه فروش یا شاپرک = "shaparak"؛ سود سپرده = "interest"؛ کالابرگ = "kalabarg"؛ بقیه "other".
 - ردیف‌های جمع، مانده یا سرستون را نیاور. اعداد فارسی را به انگلیسی تبدیل کن.`;
 async function readStatement(files) {
-  const b = B(); if (!b.key) throw new Error('اول کلید Gemini را در تنظیمات همین تب بزن');
+  const b = B(); if (!b.key) throw new Error('اول کلید Gemini را در «قانون‌های تشخیص» بزن');
   BANK.busy = true; renderBank();
   let added = 0;
   try {
@@ -1396,116 +1455,84 @@ async function readStatement(files) {
       if (!r.ok) throw new Error('Gemini: ' + ((j.error && j.error.message) || r.status));
       const txt = (((j.candidates || [])[0] || {}).content || { parts: [] }).parts.map(p => p.text || '').join('');
       let arr; try { arr = JSON.parse(txt.replace(/^```json|```$/g, '').trim()); } catch { throw new Error('جواب Gemini قابل خواندن نبود (صفحه ' + (i + 1) + ')'); }
-      for (const x of arr) { addRow({ date: x.date, amount: Core.num(x.amount), dir: x.dir, desc: x.desc || '', type: x.type || 'other', page: i + 1 }); added++; }
+      added += addTx(arr.map(x => geminiRow(x, i + 1)));
     }
     toast(`${added} ردیف خوانده شد. حتماً با کاغذ چک کن.`);
   } finally { BANK.busy = false; BANK.log = ''; renderBank(); }
 }
-function addRow(x) {
-  const b = B(), d = Core.parseJ(x.date || '');
-  x.date = d ? Core.jStr(d.j) : (x.date || '');
-  const skipKw = b.skip.map(Core.norm).filter(Boolean).find(k => Core.norm(x.desc).includes(k));
-  x.why = x.dir === 'out' ? 'برداشت' : x.type !== 'card' && x.type ? ({ shaparak: 'شاپرک', interest: 'سود', kalabarg: 'کالابرگ', other: 'غیر کارت' })[x.type] : skipKw ? 'کلمه: ' + skipKw : '';
-  x.on = !x.why;
-  BANK.rows.push(x);
+function geminiRow(x, page) {
+  const d = Core.parseJ(x.date || ''), desc = Core.norm(x.desc || '');
+  const t = { bank: 'عکس', date: d ? Core.jStr(d.j) : (x.date || ''), time: '', amount: Core.num(x.amount), dir: x.dir === 'out' ? 'out' : 'in', desc, party: '', doc: 'p' + page };
+  t.kind = x.type === 'shaparak' ? 'شاپرک' : x.type === 'card' ? 'کارت به کارت' : 'سایر'; t.who = ''; t.id = ['عکس', t.date, t.amount, t.dir, desc].join('~');
+  return t;
 }
-
-// ---- compute & build ----
-function bankCalc(x) {
-  const b = B(), amt = b.toman ? x.amount / 10 : x.amount, pr = priceOn(x.date);
-  if (!pr) return { err: 'قیمت این روز یا قبلش نیست' };
-  const qty = Math.round(amt / pr.fi * 100) / 100;
-  return { pr, qty, total: Math.round(qty * pr.fi), diff: Math.round(qty * pr.fi - amt) };
-}
-async function bankBuild() {
-  const p = P(), b = B(), S = p.sales;
-  const k = p.kala.find(z => z.code == b.kala); if (!k) return toast('کالای فاکتور (مرغ) را در تنظیمات همین تب انتخاب کن', 1);
-  const c = p.persons.find(z => z.code == b.cust); if (!c) return toast('مشتری فاکتور را در تنظیمات همین تب انتخاب کن', 1);
-  const uid = (S.units || {})[Core.norm(k.unit1)]; if (uid === undefined) return toast(`شناسه واحد «${k.unit1}» در تنظیمات فروش تعریف نشده`, 1);
-  const base = nextNums(); if (!base) return toast('شماره‌های فروش در تنظیمات فروش کامل نیست', 1);
-  const ready = BANK.rows.filter(x => x.on).map(x => ({ x, c: bankCalc(x) }));
-  if (!ready.length) return toast('ردیفی انتخاب نشده', 1);
-  const bad = ready.find(o => o.c.err || !Core.parseJ(o.x.date)); if (bad) return toast(`ردیف ${bad.x.date} ${fmt(bad.x.amount)}: ${bad.c.err || 'تاریخ نامعتبر'}`, 1);
-  const zip = new JSZip(); let i = 0, ag = base.aghlamid;
-  for (const o of ready) {
-    const d = Core.parseJ(o.x.date);
-    const nums = { doc: base.doc + i, sh: base.sh + i, havale: base.havale + i, mabna: base.mabna + i, aghlamid: ag, dte: Core.sekanDte(d.g), access: Core.nowStamp() };
-    const line = { code: k.code, name: k.name, qty: o.c.qty, fi: o.c.pr.fi, disc: 0, unitid: uid, unit1: k.unit1 };
-    if (k.unit2) { line.unit2 = k.unit2; if (k.ratio) line.number2 = o.c.qty / k.ratio; }
-    const r = Core.buildSale([line], c.name, c.code, nums, b.recv || null, b.babat);
-    zip.file(`${safe(p.prefix || p.name)}_FactorFrosh_${safe(Core.jLabel(d.j))}_${String(i + 1).padStart(3, '0')}_${fmt(o.x.amount)}.Foxml`, r.xml);
-    i++; ag += 1;
-  }
-  download(`${safe(p.prefix || p.name)}_واریزی_${ready.length}فاکتور.zip`, await zip.generateAsync({ type: 'blob' }));
-  const end = { doc: base.doc + i, sh: base.sh + i, havale: base.havale + i, mabna: base.mabna + i, aghlamid: ag };
-  if (confirm(`${i} فاکتور ساخته شد. شماره‌های فروش برای دفعه بعد جلو برود؟\nسند ${end.doc}، فاکتور ${end.sh}، حواله ${end.havale}`)) {
-    Object.assign(S.next, end); save(); renderSettings();
-  }
+function exportTx(list) {
+  const ws = XLSX.utils.aoa_to_sheet([['تاریخ', 'ساعت', 'بانک', 'نوع', 'طرف', 'شرح', 'واریز (ریال)', 'برداشت (ریال)', 'دسته'],
+    ...list.map(t => [t.date, t.time, t.bank, t.kind, t.who, t.desc, t.dir === 'in' ? t.amount : 0, t.dir === 'out' ? t.amount : 0, Stmt.CATS[t.cat]])]);
+  ws['!views'] = [{ RTL: true }]; const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'تراکنش‌ها');
+  download(`${safe(P().prefix || P().name)}_بازبینی_واریزی.xlsx`, new Blob([XLSX.write(wb, { type: 'array', bookType: 'xlsx' })]));
 }
 
 // ---- UI ----
 let BANKSET = false;
 function renderBank() {
   const el = $('#bankBody'); if (!el) return; el.innerHTML = '';
-  const p = P(), b = B();
-  const kOpt = () => { kalaOptions(); personOptions(); };
-  // settings
-  el.append(h('details', { class: 'sec', open: BANKSET || !b.key || !b.kala || !b.cust || undefined, ontoggle: e => { BANKSET = e.target.open; } },
-    h('summary', {}, '⚙️ تنظیمات واریزی‌ها'),
+  const b = B(), F = BANK.f, money = a => fmt(BANK.toman ? Math.round(a / 10) : a);
+  const ta = k => h('label', { class: 'fld' }, h('span', {}, Stmt.CATS[k]), h('textarea', { rows: 3, onchange: e => { b.rules[k] = e.target.value.split('\n').map(s => s.trim()).filter(Boolean); reclass(); save(); renderBank(); } }, (b.rules[k] || []).join('\n')));
+  const ppl = Object.entries(b.people);
+  el.append(h('details', { class: 'sec', open: BANKSET || undefined, ontoggle: e => { BANKSET = e.target.open; } },
+    h('summary', {}, '⚙️ قانون‌های تشخیص'),
+    h('div', { class: 'row' }, field('صاحب حساب (هم‌نام‌ها شخصی حساب می‌شوند)', () => b.owner, v => { b.owner = v; reclass(); }, { after: renderBank })),
+    h('p', { class: 'muted' }, 'کلمه‌ها (هر خط یکی). اگر در شرح یا اسم طرف بیاید، ردیف در آن دسته می‌رود. بقیه واریزی‌ها «فروش» هستند.'),
+    h('div', { class: 'row' }, ta('shaparak'), ta('loan'), ta('personal'), ta('review')),
+    h('h4', {}, `اشخاصی که دسته‌شان را خودت تعیین کردی (${ppl.length})`),
+    ppl.length ? h('div', { class: 'chips' }, ...ppl.map(([w, c]) => h('span', { class: 'chip' }, `${w}: ${Stmt.CATS[c]} `, h('button', { class: 'x', onclick: () => { delete b.people[w]; reclass(); save(); renderBank(); } }, '✕')))) : h('p', { class: 'muted' }, 'هنوز نه. دسته هر ردیفی را عوض کنی، برای همان شخص یاد گرفته می‌شود.'),
+    h('h4', {}, 'خواندن عکس صورتحساب (اختیاری، با Gemini)'),
     h('div', { class: 'row' },
-      field('کلید Gemini (رایگان از aistudio.google.com)', () => b.key, v => { b.key = v; }, { ph: 'AIza…' }),
+      field('کلید Gemini', () => b.key, v => { b.key = v; }, { ph: 'AIza…' }),
       field('مدل', () => b.model, v => { b.model = v || 'gemini-2.5-flash'; }, { cls: 'sm' }),
-      field('پوشاندن بالای عکس (٪)', () => b.mask, v => { b.mask = Math.max(0, Math.min(60, +Core.digits(v) || 0)); }, { cls: 'sm' })),
-    h('p', { class: 'muted' }, 'بالای هر عکس (اسم و شماره حساب) قبل از ارسال سیاه می‌شود. نسخه رایگان Gemini ممکن است عکس‌ها را برای بهبود مدل ببیند. از ایران فیلترشکن لازم است.'),
+      field('پوشاندن بالای عکس (٪)', () => b.mask, v => { b.mask = Math.max(0, Math.min(60, +Core.digits(v) || 0)); }, { cls: 'sm' }))));
+  // import
+  const xin = h('input', { type: 'file', accept: '.xls,.xlsx,.csv', multiple: true, hidden: true, onchange: async () => { const f = [...xin.files]; xin.value = ''; if (f.length) try { await importStatement(f); } catch (e) { toast(e.message, 1); } } });
+  const iin = h('input', { type: 'file', accept: 'image/*', multiple: true, hidden: true, onchange: async () => { const f = [...iin.files]; iin.value = ''; if (f.length) try { await readStatement(f); } catch (e) { toast(e.message, 1); } } });
+  el.append(h('section', { class: 'sec' }, h('h3', {}, '۱. صورتحساب‌ها'),
     h('div', { class: 'row' },
-      h('label', { class: 'fld' }, h('span', {}, 'کالای فاکتور'), h('input', { list: 'dlKala', value: b.kala ? `${b.kala} - ${(p.kala.find(z => z.code == b.kala) || {}).name || '؟'}` : '', onchange: e => { b.kala = codeOf(e.target.value) || ''; save(); renderBank(); } })),
-      h('label', { class: 'fld' }, h('span', {}, 'مشتری فاکتور'), h('input', { list: 'dlPers', value: b.cust ? `${b.cust} - ${(p.persons.find(z => z.code == b.cust) || {}).name || '؟'}` : '', onchange: e => { b.cust = codeOf(e.target.value) || ''; save(); renderBank(); } })),
-      field('کد حساب بانک/دریافت (اختیاری)', () => b.recv, v => { b.recv = Core.digits(v); }, { cls: 'sm' }),
-      field('بابت', () => b.babat, v => { b.babat = v; }, { cls: 'sm' })),
-    h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: b.toman, onchange: e => { b.toman = e.target.checked; save(); renderBank(); } }), ' مبالغ بانک ریال است ولی قیمت‌ها تومان (تقسیم بر ۱۰)'),
-    h('label', { class: 'fld' }, h('span', {}, 'کلمه‌هایی که ردیف را خط می‌زند (هر خط یکی: شاپرک، سود، اسم شرکت‌ها، اسم خود مشتری…)'),
-      h('textarea', { rows: 4, onchange: e => { b.skip = e.target.value.split('\n').map(s => s.trim()).filter(Boolean); save(); } }, b.skip.join('\n')))));
-  // prices
-  const pr = Object.entries(b.prices).sort((a, c) => a[0] < c[0] ? 1 : -1);
-  el.append(h('section', { class: 'sec' }, h('h3', {}, `۱. قیمت روزانه مرغ (${pr.length} روز)`),
+      h('button', { class: 'primary', onclick: () => xin.click() }, '📥 اکسل صورتحساب (چند فایل، هر بانکی)'), xin,
+      h('button', { disabled: BANK.busy || undefined, onclick: () => iin.click() }, BANK.busy ? '⏳ ' + BANK.log : '📷 عکس صورتحساب'), iin,
+      b.tx.length ? h('button', { class: 'danger', onclick: () => { if (confirm('همه تراکنش‌ها پاک شود؟ (قانون‌ها می‌مانند)')) { b.tx = []; save(); renderBank(); } } }, '🗑 پاک کردن تراکنش‌ها') : null),
+    h('p', { class: 'muted' }, 'تکراری‌ها خودکار حذف می‌شوند؛ می‌توانی چند ماه یا چند بانک را پشت هم وارد کنی.')));
+  if (!b.tx.length) return;
+  // summary
+  const sum = {}, cnt = {};
+  for (const t of b.tx) { sum[t.cat] = (sum[t.cat] || 0) + t.amount; cnt[t.cat] = (cnt[t.cat] || 0) + 1; }
+  const banks = [...new Set(b.tx.map(t => t.bank))];
+  const pill = (k, l) => h('button', { class: 'stab' + (F.cat === k ? ' on' : ''), onclick: () => { F.cat = k; renderBank(); } }, l);
+  const list = b.tx.filter(t => (F.cat === 'all' || (F.cat === 'in' ? t.dir === 'in' : t.cat === F.cat)) && (!F.bank || t.bank === F.bank) && (!F.q || (t.desc + ' ' + t.who).includes(Core.norm(F.q))));
+  const tb = h('tbody');
+  for (const t of list) tb.append(h('tr', { class: t.cat === 'sale' ? '' : 'off' },
+    h('td', {}, t.date), h('td', { class: 'muted' }, t.time.slice(0, 5)), h('td', {}, t.bank), h('td', {}, t.kind),
+    h('td', {}, t.who || ''), h('td', { class: 'muted', style: 'max-width:280px;font-size:12px' }, t.desc),
+    h('td', { style: 'text-align:left;white-space:nowrap;color:' + (t.dir === 'in' ? '#1b8a4b' : '#b8443d') }, (t.dir === 'in' ? '+' : '−') + money(t.amount)),
+    h('td', {}, h('select', { style: 'color:' + CAT_COL[t.cat] + ';font-weight:600', onchange: e => {
+      const c = e.target.value; t.cat = c; t.manual = true; t.why = 'دستی';
+      if (t.who && t.dir === 'in') { b.people[t.who] = c; for (const o of b.tx) if (o !== t && o.who === t.who && !o.manual) o.cat = c; }
+      save(); renderBank(); } }, ...Object.entries(Stmt.CATS).map(([k, l]) => h('option', { value: k, selected: k === t.cat }, l)))),
+    h('td', { class: 'muted', style: 'font-size:11px' }, t.manual ? 'دستی' : (b.people[t.who] ? 'شخص' : t.why || ''))));
+  const sel = list.filter(t => t.cat === 'sale');
+  el.append(h('section', { class: 'sec' }, h('h3', {}, `۲. بازبینی (${b.tx.length} تراکنش، ${b.tx[0].date} تا ${b.tx[b.tx.length - 1].date})`),
+    h('div', { class: 'chips' }, ...Object.keys(Stmt.CATS).filter(k => cnt[k]).map(k => h('span', { class: 'chip', style: 'border-color:' + CAT_COL[k] }, `${Stmt.CATS[k]}: ${cnt[k]} ردیف، ${money(sum[k])}`))),
+    h('div', { class: 'subtabs' }, pill('in', 'همه واریزی‌ها'), pill('sale', 'فروش'), pill('review', 'بررسی'), pill('personal', 'شخصی'), pill('loan', 'وام'), pill('shaparak', 'شاپرک'), pill('all', 'همه (با برداشت)')),
     h('div', { class: 'row' },
-      importBtn('📥 از اکسل نوید', pricesFromExcel),
-      h('input', { id: 'pDate', class: 'date', placeholder: '1405/09/12' }), h('input', { id: 'pFi', class: 'sm', placeholder: 'قیمت' }),
-      h('button', { onclick: () => { const d = Core.parseJ($('#pDate').value), f = Core.num($('#pFi').value); if (!d || !(f > 0)) return toast('تاریخ و قیمت درست نیست', 1); b.prices[Core.jStr(d.j)] = f; save(); renderBank(); } }, '+ افزودن'),
-      pr.length ? h('button', { class: 'danger', onclick: () => { if (confirm('همه قیمت‌ها پاک شود؟')) { b.prices = {}; save(); renderBank(); } } }, '🗑 پاک کردن قیمت‌ها') : null),
-    pr.length ? h('div', { class: 'chips' }, ...pr.slice(0, 60).map(([d, f]) => h('span', { class: 'chip' }, `${d}: ${fmt(f)} `, h('button', { class: 'x', onclick: () => { delete b.prices[d]; save(); renderBank(); } }, '✕')))) : h('p', { class: 'muted' }, 'روزی که قیمت ندارد، آخرین قیمت قبلش استفاده می‌شود.')));
-  // statement
-  const inp = h('input', { type: 'file', accept: 'image/*', multiple: true, hidden: true, onchange: async () => { const f = [...inp.files]; inp.value = ''; if (!f.length) return; try { await readStatement(f); } catch (e) { toast(e.message, 1); } } });
-  el.append(h('section', { class: 'sec' }, h('h3', {}, '۲. صورتحساب بانک'),
-    h('div', { class: 'row' },
-      h('button', { class: 'primary', disabled: BANK.busy || undefined, onclick: () => inp.click() }, BANK.busy ? '⏳ ' + BANK.log : '📷 عکس صفحه‌های صورتحساب'), inp,
-      h('input', { id: 'rDate', class: 'date', placeholder: 'تاریخ' }), h('input', { id: 'rAmt', class: 'sm', placeholder: 'مبلغ واریزی' }),
-      h('button', { onclick: () => { const d = Core.parseJ($('#rDate').value), a = Core.num($('#rAmt').value); if (!d || !(a > 0)) return toast('تاریخ و مبلغ درست نیست', 1); addRow({ date: Core.jStr(d.j), amount: a, dir: 'in', desc: 'دستی', type: 'card' }); renderBank(); setTimeout(() => $('#rAmt') && $('#rAmt').focus(), 0); } }, '+ ردیف دستی'),
-      BANK.rows.length ? h('button', { class: 'danger', onclick: () => { BANK.rows = []; renderBank(); } }, '🗑 پاک کردن ردیف‌ها') : null)));
-  // review
-  if (BANK.rows.length) {
-    let sumIn = 0, sumF = 0, n = 0;
-    const tb = h('tbody');
-    BANK.rows.forEach((x, i) => {
-      const c = x.on ? bankCalc(x) : {};
-      if (x.on) { n++; sumIn += b.toman ? x.amount / 10 : x.amount; if (!c.err) sumF += c.total; }
-      tb.append(h('tr', { class: x.on ? '' : 'off' },
-        h('td', {}, h('input', { type: 'checkbox', checked: x.on, onchange: e => { x.on = e.target.checked; renderBank(); } })),
-        h('td', {}, h('input', { class: 'date', value: x.date, onchange: e => { const d = Core.parseJ(e.target.value); x.date = d ? Core.jStr(d.j) : e.target.value; renderBank(); } })),
-        h('td', {}, h('input', { class: 'sm', value: fmt(x.amount), onchange: e => { x.amount = Core.num(e.target.value); renderBank(); } })),
-        h('td', { class: 'muted' }, x.desc, x.why ? h('span', { class: 'bad' }, ` (${x.why})`) : ''),
-        h('td', {}, x.on ? (c.err ? h('span', { class: 'bad' }, c.err) : `${fmt(c.pr.fi)}${c.pr.exact ? '' : ' (' + c.pr.day.slice(5) + ')'}`) : ''),
-        h('td', {}, x.on && !c.err ? h('b', {}, c.qty.toFixed(2)) : ''),
-        h('td', {}, x.on && !c.err ? fmt(c.total) : ''),
-        h('td', {}, h('button', { class: 'x', onclick: () => { BANK.rows.splice(i, 1); renderBank(); } }, '✕'))));
-    });
-    el.append(h('section', { class: 'sec' }, h('h3', {}, `۳. بازبینی (${n} فاکتور)`),
-      h('table', { class: 'lst' }, h('thead', {}, h('tr', {}, ...['', 'تاریخ', 'مبلغ', 'شرح', 'قیمت روز', 'مقدار', 'جمع فاکتور', ''].map(t => h('th', {}, t)))), tb),
-      h('p', {}, `جمع واریزی‌های انتخاب‌شده: ${fmt(sumIn)} — جمع فاکتورها: ${fmt(sumF)} — اختلاف گرد کردن: ${fmt(sumF - sumIn)}`),
-      h('button', { class: 'primary', onclick: bankBuild }, `⬇ ساخت ${n} فاکتور سکان`)));
-  }
-  kOpt();
+      banks.length > 1 ? h('select', { onchange: e => { F.bank = e.target.value; renderBank(); } }, h('option', { value: '' }, 'همه بانک‌ها'), ...banks.map(x => h('option', { value: x, selected: x === F.bank }, x))) : null,
+      h('input', { placeholder: 'جستجو در شرح/اسم', value: F.q, onchange: e => { F.q = e.target.value.trim(); renderBank(); } }),
+      h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: BANK.toman, onchange: e => { BANK.toman = e.target.checked; renderBank(); } }), ' نمایش به تومان'),
+      h('button', { onclick: () => exportTx(list) }, '⬇ اکسل همین لیست')),
+    h('table', { class: 'lst' }, h('thead', {}, h('tr', {}, ...['تاریخ', 'ساعت', 'بانک', 'نوع', 'طرف', 'شرح', 'مبلغ', 'دسته', 'دلیل'].map(x => h('th', {}, x)))), tb),
+    h('p', {}, `در این لیست: ${list.length} ردیف — فروش ${sel.length} ردیف، جمع ${money(sel.reduce((a, t) => a + t.amount, 0))} ${BANK.toman ? 'تومان' : 'ریال'}`),
+    h('p', { class: 'muted' }, 'مرحله بعد (بعد از اکسل نوید و یک نمونه فاکتور سکان): از هر واریزی «فروش» یک فاکتور با ارزش افزوده ساخته می‌شود.')));
 }
+
+renderAll();
 </script>
 <script>if(location.protocol.startsWith("http")&&"serviceWorker" in navigator)navigator.serviceWorker.register("sw.js");</script></body>
 </html>
