@@ -1075,7 +1075,9 @@ function prodNext() {
   const n = P().prod.next;
   const D = { doc: 557, build: 234, use: 433 }; // آخرین شماره‌هایی که در سکان جواب داد
   const g = k => (String(n[k] ?? '').trim() !== '' && !isNaN(+n[k])) ? +n[k] : D[k];
-  return { doc: g('doc'), build: g('build'), use: g('use') };
+  // شماره‌های واقعی سکان (از پل) — همیشه بزرگ‌ترین را برمی‌داریم تا با اسناد موجود تکراری نشود
+  const s = P().sekanNext || {}, mx = (a, ...b) => Math.max(a, ...b.map(x => +x || 0));
+  return { doc: mx(g('doc'), s.mabna, (+s.lastTolid || 0) + 1), build: mx(g('build'), s.build), use: mx(g('use'), s.use) };
 }
 function computeProd() {
   const base = prodNext(); let i = 0, u = base ? base.use : 0;
@@ -1158,6 +1160,7 @@ function prodCard(o) {
     h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'ماده اولیه (فرمول)'), h('th', {}, 'کالای سکان'), h('th', {}, res.semi ? 'برای یک گرم' : 'برای یک عدد'), h('th', {}, `کل (× ${fmtQ(it.qty)})`), h('th', {}, 'واحد'))), tb), foot);
 }
 async function prodZip() {
+  await refreshSekanNext();
   const ready = PROD.items.filter(o => o.nums);
   const skipped = PROD.items.length - ready.length;
   if (skipped && !confirm(`${skipped} مورد ایراد دارد و در ZIP نمی‌آید. ادامه بدهم؟`)) return;
@@ -1272,6 +1275,7 @@ async function fillFromStock() {
   if (!p.sekanDb) return toast('اول در تنظیمات، دفتر سکان این پروفایل را انتخاب کن', 1);
   if (!R.recipes.length) return toast('هنوز فرمولی وارد نشده', 1);
   if (!(await ensureBridge())) return;
+  await refreshSekanNext();
   try {
     const d = await (await fetch(`http://localhost:8765/stock?db=${encodeURIComponent(p.sekanDb)}`, { cache: 'no-store' })).json();
     if (!d.ok) throw new Error(d.error);
@@ -1295,6 +1299,15 @@ async function fillFromStock() {
   PROD.date = Core.todayJ(); $('#prodDate').value = PROD.date;
   renderProd();
   toast(`${list.length} محصول منفی فرمول داشت و به لیست تولید اضافه شد` + (unmatched.length ? ` · ${unmatched.length} کالای منفی بدون فرمول (مواد اولیه یا فرمول‌نشده)` : ''));
+}
+
+async function refreshSekanNext() {
+  const p = P(); if (!p.sekanDb) return false;
+  try {
+    const d = await (await fetch(`http://localhost:8765/next?db=${encodeURIComponent(p.sekanDb)}`, { cache: 'no-store' })).json();
+    if (!d.ok || !d.next) return false;
+    p.sekanNext = d.next; p.sekanAt = Date.now(); save(); return true;
+  } catch (e) { return false; }
 }
 
 // ================= BANK DEPOSITS -> SALES =================
