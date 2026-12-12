@@ -19,6 +19,8 @@ header h1 .logo{width:30px;height:30px;border-radius:9px;background:rgba(255,255
 .sp{flex:1}
 header label{color:rgba(255,255,255,.85)}
 header select{background:rgba(255,255,255,.95);border:0;font-weight:600}
+.sync{font-size:12px;padding:3px 9px;border-radius:20px;background:rgba(255,255,255,.18);color:#fff;white-space:nowrap}.sync.bad{background:#ffe3e3;color:#c92a2a}.sync.good{background:rgba(255,255,255,.22)}
+.warnrow{background:#fff4e6;border:1px solid #ffd8a8;border-radius:10px;padding:8px 12px}a.btn{display:inline-block;padding:7px 14px;border-radius:9px;background:var(--pri);color:#fff;text-decoration:none;font-weight:600}
 main{max-width:1100px;margin:24px auto 60px;padding:0 16px}
 button{font:inherit;border:1px solid var(--line);background:#fff;padding:7px 14px;border-radius:10px;cursor:pointer;transition:.15s;color:var(--txt)}
 button:hover{border-color:#c3cad6;background:#f8f9fc}
@@ -118,7 +120,8 @@ tr.off td{opacity:.45}
     <button class="tab" data-page="pHelp">راهنما</button>
   </nav>
   <span class="sp"></span>
-  <label class="muted">پروفایل: <select id="profileSel"></select></label>
+  <label class="muted">دفتر سکان: <select id="profileSel"></select></label>
+  <span id="syncSt" class="sync"></span>
 </header>
 <main>
   <div class="page" id="pSales">
@@ -160,8 +163,8 @@ tr.off td{opacity:.45}
 </section>
 
 <section class="sec" id="h2"><h3>⚙️ تنظیمات اولیه (یک بار)</h3>
-<h4>۱. پروفایل</h4>
-<p>هر کسب‌وکار یا شعبه یک پروفایل جدا دارد (بالای صفحه انتخاب می‌شود). «پیشوند نام فایل» اول اسم فایل‌های خروجی می‌آید، مثل <code>kafe_</code>.</p>
+<h4>۱. دفتر سکان</h4>
+<p>بالای صفحه دفتر سکان را انتخاب کن؛ هر دفتر تنظیمات خودش را دارد. بار اول فقط می‌پرسد مال چه کاری است. تنظیمات خودکار روی کامپیوتر سکان (توسط SekanBridge) ذخیره می‌شود و با عوض شدن مرورگر یا کامپیوتر گم نمی‌شود؛ ۱۰ نسخه قبلی هم نگه داشته می‌شود («↩️ برگشت به نسخه قبلی» در تنظیمات). «پیشوند نام فایل» اول اسم فایل‌های خروجی می‌آید، مثل <code>kafe_</code>.</p>
 <h4>۲. لیست کالا و اشخاص</h4>
 <p>روی «لیست کالای سکان» یا «لیست اشخاص سکان» بزن تا لیست باز شود. آنجا می‌توانی جستجو کنی، کالا یا شخص جدید <b>اضافه</b> کنی، ردیفی را <b>حذف</b> کنی، یا کل لیست را از اکسل سکان جایگزین کنی. تطبیق‌های ذخیره‌شده با جایگزینی پاک نمی‌شوند.</p>
 <h4>۳. بخش فروش</h4>
@@ -229,7 +232,7 @@ tr.off td{opacity:.45}
 <section class="sec" id="h7"><h3>💾 پشتیبان و انتقال</h3>
 <ul>
 <li>تنظیمات در مرورگر ذخیره می‌شود. اگر تاریخچه مرورگر را کامل پاک کنی، از بین می‌رود.</li>
-<li>هر از گاهی در تنظیمات «پشتیبان این پروفایل» را بگیر.</li>
+<li>اگر بالای صفحه «⚠ فقط در این مرورگر» دیدی، SekanBridge وصل نیست یا قدیمی است؛ تا درست شود «فایل پشتیبان» بگیر.</li>
 <li>برای کامپیوتر دیگر: فایل HTML و فایل پشتیبان را ببر، برنامه را باز کن و «بازگردانی پشتیبان» را بزن.</li>
 <li>نسخه جدید برنامه که آمد، فقط فایل HTML را جایگزین کن؛ تنظیمات می‌ماند.</li>
 </ul>
@@ -722,9 +725,20 @@ function newProfile(name) {
 }
 function newProd() { return { recipes: [], itemMap: {}, prodMap: {}, yields: {}, salesMap: {}, next: { doc: '', build: '', use: '' }, perUnit: true }; }
 let DB = (() => { try { return JSON.parse(localStorage.getItem(KEY)) || null; } catch { return null; } })();
-if (!DB || !DB.profiles || !Object.keys(DB.profiles).length) { DB = { profiles: { p1: newProfile('پروفایل ۱') }, active: 'p1' }; }
-for (const p of Object.values(DB.profiles)) p.prod = Object.assign(newProd(), p.prod || {});
-const save = () => localStorage.setItem(KEY, JSON.stringify(DB, (k, v) => k.startsWith('_') ? undefined : v));
+if (!DB || !DB.profiles) DB = { profiles: {}, active: '' };
+// v20: one set of settings per Sekan database (key 'db:<name>'); old profiles are re-keyed by their sekanDb
+if (!DB.v2) {
+  const np = {}; let act = '';
+  for (const [id, p] of Object.entries(DB.profiles)) { let k = p.sekanDb ? 'db:' + p.sekanDb : id; if (np[k]) k = id; np[k] = p; if (id === DB.active) act = k; }
+  DB.profiles = np; DB.active = act || Object.keys(np)[0] || ''; DB.v2 = 1;
+}
+if (!Object.keys(DB.profiles).length) { DB.profiles = { p1: Object.assign(newProfile('بدون دفتر'), { placeholder: true }) }; DB.active = 'p1'; }
+if (!DB.profiles[DB.active]) DB.active = Object.keys(DB.profiles)[0];
+const normProfile = d => { const p = Object.assign(newProfile(d.name || d.sekanDb || 'بدون نام'), d); p.prod = Object.assign(newProd(), d.prod || {}); return p; };
+for (const k of Object.keys(DB.profiles)) DB.profiles[k] = normProfile(DB.profiles[k]);
+const dbJson = o => JSON.stringify(o, (k, v) => k.startsWith('_') ? undefined : v);
+const saveLocal = () => localStorage.setItem(KEY, dbJson(DB));
+const save = () => { const p = P(); if (p) p.savedAt = Date.now(); saveLocal(); queuePush(); };
 const P = () => DB.profiles[DB.active];
 const kalaChanged = () => { P()._kByCode = null; };
 
@@ -743,11 +757,84 @@ function download(name, data, type = 'application/xml') {
 const safe = s => String(s).replace(/[\\/:*?"<>|]/g, '').replace(/\s+/g, '_');
 
 // ---- header / tabs ----
+const TYPE_IC = { kafe: '☕', morgh: '🐔', ahan: '🔩' };
 function renderHeader() {
   const sel = $('#profileSel'); sel.innerHTML = '';
-  for (const [id, p] of Object.entries(DB.profiles)) sel.append(h('option', { value: id, selected: id === DB.active }, p.name));
+  const dbs = [...new Set([...(SEKAN_DBS || []), ...Object.values(DB.profiles).map(p => p.sekanDb).filter(Boolean)])].sort();
+  for (const n of dbs) {
+    const p = DB.profiles['db:' + n], off = SEKAN_DBS && !SEKAN_DBS.includes(n);
+    sel.append(h('option', { value: 'db:' + n, selected: DB.active === 'db:' + n },
+      (p ? (TYPE_IC[p.type || 'kafe'] || '') + ' ' : '＋ ') + n + (p && p.name && p.name !== n ? ` — ${p.name}` : '') + (off ? ' (روی این کامپیوتر نیست)' : '')));
+  }
+  for (const [id, p] of Object.entries(DB.profiles)) if (!p.sekanDb) sel.append(h('option', { value: id, selected: id === DB.active }, `${p.name} (بدون دفتر)`));
+  syncState();
 }
-$('#profileSel').addEventListener('change', e => { DB.active = e.target.value; save(); SALES.rows = null; renderAll(); });
+$('#profileSel').addEventListener('change', e => openBook(e.target.value));
+async function openBook(key) {
+  if (!DB.profiles[key]) {
+    const db = key.slice(3);
+    const r = await getCfg(db);
+    if (r && r.data) DB.profiles[key] = normProfile(Object.assign(r.data, { sekanDb: db }));
+    else {
+      const type = await askType(db); if (!type) return renderHeader();
+      const np = newProfile(db); np.type = type; np.sekanDb = db; np.prefix = db; DB.profiles[key] = np;
+      DB.active = key; save(); SALES.rows = null; renderAll(); return syncSekan();
+    }
+  }
+  DB.active = key; saveLocal(); SALES.rows = null; renderAll(); pull(key);
+}
+function askType(db) {
+  return new Promise(res => {
+    const done = v => { dlg.remove(); res(v); };
+    const dlg = h('div', { class: 'overlay' }, h('div', { class: 'mbox' }, h('div', { class: 'mhead' }, h('b', {}, `دفتر «${db}» مال چه کاری است؟`)), h('div', { class: 'mbody' },
+      h('p', { class: 'muted' }, 'فقط همین یک بار پرسیده می‌شود.'),
+      h('div', { class: 'row' }, ...Object.entries(PTYPES).map(([k, t]) => h('button', { class: 'primary', onclick: () => done(k) }, t.label))),
+      h('div', { class: 'row' }, h('button', { onclick: () => done(null) }, 'انصراف')))));
+    document.body.append(dlg);
+  });
+}
+// ---- settings are kept by SekanBridge on the Sekan computer (one file per database + 10 older versions) ----
+let BRIDGE_V = 0, PUSH_T = null, SYNC = '';
+const BR = 'http://localhost:8765';
+async function getCfg(db, v) {
+  if (BRIDGE_V < 3) return null;
+  try { const r = await fetch(`${BR}/config?db=${encodeURIComponent(db)}${v ? '&v=' + v : ''}`, { cache: 'no-store' }); const d = await r.json(); return d.ok ? d : null; } catch (e) { return null; }
+}
+function queuePush() { clearTimeout(PUSH_T); const p = P(); if (!p || !p.sekanDb || BRIDGE_V < 3) return syncState(); SYNC = 'wait'; syncState(); PUSH_T = setTimeout(push, 1500); }
+async function push() {
+  const key = DB.active, p = DB.profiles[key]; if (!p || !p.sekanDb || BRIDGE_V < 3) return;
+  try { const r = await fetch(`${BR}/config?db=${encodeURIComponent(p.sekanDb)}`, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: dbJson(p) }); SYNC = (await r.json()).ok ? 'ok' : 'err'; }
+  catch (e) { SYNC = 'err'; }
+  syncState();
+}
+async function pull(key) {
+  const p = DB.profiles[key]; if (!p || !p.sekanDb) return;
+  const r = await getCfg(p.sekanDb); if (!r) return syncState();
+  if (r.data && (r.data.savedAt || 0) > (p.savedAt || 0)) {
+    DB.profiles[key] = normProfile(Object.assign(r.data, { sekanDb: p.sekanDb })); saveLocal(); SYNC = 'ok';
+    if (DB.active === key) { SALES.rows = null; renderAll(); toast('تنظیمات از کامپیوتر سکان بارگذاری شد'); }
+  } else if (!r.data || (r.data.savedAt || 0) < (p.savedAt || 0)) { if (DB.active === key) push(); }
+  else { SYNC = 'ok'; syncState(); }
+}
+function syncState() {
+  const el = $('#syncSt'); if (!el) return; const p = P();
+  const [t, c] = !p.sekanDb ? ['⚠ فقط در این مرورگر', 'bad'] : BRIDGE_V < 3 ? ['⚠ فقط در این مرورگر', 'bad'] : SYNC === 'wait' ? ['… در حال ذخیره', ''] : SYNC === 'err' ? ['⚠ ذخیره روی سکان نشد', 'bad'] : ['✔ ذخیره روی کامپیوتر سکان', 'good'];
+  el.textContent = t; el.className = 'sync ' + c;
+  el.title = !p.sekanDb ? 'این مجموعه به دفتر سکان وصل نیست' : BRIDGE_V < 3 ? (BRIDGE_V ? 'SekanBridge قدیمی است؛ نسخه جدید را نصب کن (تنظیمات)' : 'SekanBridge وصل نیست') : '';
+}
+async function bootBridge() {
+  let d = await pingBridge();
+  if (!d) d = await ensureBridge(true);
+  if (!d) return syncState();
+  SEKAN_DBS = d.dbs; BRIDGE_V = +d.version || 0;
+  // books saved on the Sekan computer but not in this browser yet (new browser / other computer)
+  let added = 0;
+  for (const n of SEKAN_DBS) if (!DB.profiles['db:' + n]) { const r = await getCfg(n); if (r && r.data) { DB.profiles['db:' + n] = normProfile(Object.assign(r.data, { sekanDb: n })); added++; } }
+  const cur = P(), empty = cur.placeholder && !cur.savedAt && Object.keys(DB.profiles).length > 1;
+  if (empty) { delete DB.profiles[DB.active]; DB.active = Object.keys(DB.profiles).find(k => k.startsWith('db:')) || Object.keys(DB.profiles)[0]; }
+  if (added || empty) { saveLocal(); SALES.rows = null; renderAll(); } else { renderHeader(); if (SETTAB === 'gen') renderSettings(); }
+  pull(DB.active);
+}
 $$('.tab').forEach(b => b.addEventListener('click', () => {
   $$('.tab').forEach(x => x.classList.toggle('on', x === b));
   $$('.page').forEach(p => p.hidden = p.id !== b.dataset.page);
@@ -909,27 +996,33 @@ function renderSettings() {
   const root = { append: el => (root._cur || holder.gen).append(el) };
   const numSet = k => v => { S[k] = v === '' ? '' : (isNaN(+Core.digits(v)) ? v : +Core.digits(v)); };
   // general
+  const bookPick = () => {
+    const free = (SEKAN_DBS || []).filter(n => !DB.profiles['db:' + n]);
+    return h('div', { class: 'row warnrow' }, h('span', {}, 'این مجموعه به دفتر سکان وصل نیست. وصلش کن تا تنظیماتش روی کامپیوتر سکان بماند:'),
+      h('select', { id: 'linkDb' }, h('option', { value: '' }, free.length ? '— دفتر —' : '(SekanBridge وصل نیست یا دفتر آزادی نیست)'), ...free.map(n => h('option', { value: n }, n))),
+      h('button', { class: 'primary', onclick: () => { const n = $('#linkDb').value; if (!n) return; const old = DB.active; p.sekanDb = n; DB.profiles['db:' + n] = p; delete DB.profiles[old]; DB.active = 'db:' + n; save(); renderAll(); toast(`به دفتر ${n} وصل شد`); } }, 'وصل کن'));
+  };
   root.append(sec('عمومی',
     h('div', { class: 'row' },
-      field('نام پروفایل', () => p.name, v => { p.name = v || p.name; }, { after: renderHeader }),
+      field('اسم نمایشی', () => p.name, v => { p.name = v || p.name; }, { after: renderHeader }),
       field('پیشوند نام فایل', () => p.prefix, v => { p.prefix = v; }),
       h('label', { class: 'fld' }, h('span', {}, 'نوع کار'), h('select', { onchange: e => { p.type = e.target.value; save(); applyType(); renderAll(); } },
-        ...Object.entries(PTYPES).map(([k, t]) => h('option', { value: k, selected: (p.type || 'kafe') === k }, t.label)))),
-      h('button', { onclick: newProfileDlg }, '+ پروفایل جدید'),
-      h('button', { class: 'danger', onclick: () => { if (Object.keys(DB.profiles).length < 2) return toast('حداقل یک پروفایل لازم است', 1); if (prompt(`برای حذف پروفایل «${p.name}» اسمش را تایپ کن:`) !== p.name) return toast('حذف نشد'); (DB.trash = DB.trash || []).unshift({ p, at: Date.now() }); DB.trash = DB.trash.slice(0, 5); delete DB.profiles[DB.active]; DB.active = Object.keys(DB.profiles)[0]; save(); SALES.rows = null; renderAll(); toast('حذف شد؛ از «♻️ حذف‌شده‌ها» برمی‌گردد'); } }, 'حذف پروفایل'),
-      (DB.trash || []).length ? h('button', { onclick: restoreTrash }, `♻️ حذف‌شده‌ها (${DB.trash.length})`) : null),
+        ...Object.entries(PTYPES).map(([k, t]) => h('option', { value: k, selected: (p.type || 'kafe') === k }, t.label))))),
+    p.sekanDb ? null : bookPick(),
+    p.sekanDb && BRIDGE_V && BRIDGE_V < 3 ? h('div', { class: 'row warnrow' }, h('span', {}, 'SekanBridge این کامپیوتر قدیمی است و تنظیمات فقط در مرورگر می‌ماند. نسخه جدید را بگیر، از حالت فشرده دربیاور و install.bat را اجرا کن:'), h('a', { class: 'btn', href: 'SekanBridge.zip', download: 'SekanBridge.zip' }, '⬇ SekanBridge جدید')) : null,
     h('div', { class: 'row' },
-      sekanDbPick(p),
       h('button', { class: 'primary', onclick: () => syncSekan() }, '🔌 دریافت از سکان'),
-      h('span', { class: 'muted' }, p.sekanAt ? `آخرین دریافت: ${new Date(p.sekanAt).toLocaleString('fa-IR')}` + (p.sekanNext ? ` · شماره بعدی در سکان: سند مبنا ${p.sekanNext.mabna}، ساخت ${p.sekanNext.build}، مصرف ${p.sekanNext.use}` : '') : 'برای دریافت مستقیم، SekanBridge را روی کامپیوتر سکان باز کن')),
+      h('span', { class: 'muted' }, p.sekanAt ? `آخرین دریافت: ${new Date(p.sekanAt).toLocaleString('fa-IR')}` + (p.sekanNext ? ` · شماره بعدی در سکان: سند مبنا ${p.sekanNext.mabna}، ساخت ${p.sekanNext.build}، مصرف ${p.sekanNext.use}` : '') : '')),
     h('div', { class: 'row' },
       h('button', { onclick: () => openKala() }, `📦 لیست کالای سکان (${p.kala.length})`),
       h('button', { onclick: () => openPersons() }, `👥 لیست اشخاص سکان (${p.persons.length})`)),
     h('div', { class: 'row' },
-      h('button', { onclick: () => download(`${safe(p.name)}_پشتیبان.json`, JSON.stringify(p, null, 1), 'application/json') }, '⬇ پشتیبان این پروفایل'),
-      importBtn('⬆ بازگردانی پشتیبان (پروفایل جدید)', async f => {
+      p.sekanDb && BRIDGE_V >= 3 ? h('button', { onclick: versionsDlg }, '↩️ برگشت به نسخه قبلی') : null,
+      h('button', { onclick: () => download(`${safe(p.sekanDb || p.name)}_پشتیبان.json`, dbJson(p), 'application/json') }, '⬇ فایل پشتیبان'),
+      importBtn('⬆ بازگردانی از فایل پشتیبان', async f => {
         const d = JSON.parse(await f.text()); if (!d.sales || !d.kala) throw new Error('فایل پشتیبان معتبر نیست');
-        const id = 'p' + Date.now(); DB.profiles[id] = Object.assign(newProfile(d.name || 'بازگردانی'), d); DB.profiles[id].prod = Object.assign(newProd(), d.prod || {}); DB.active = id; save(); SALES.rows = null; toast('پروفایل بازگردانی شد'); renderAll(); }, '.json'))
+        if (!confirm(`تنظیمات «${p.sekanDb || p.name}» با این فایل جایگزین شود؟`)) return;
+        replaceCur(d); toast('بازگردانی شد'); }, '.json'))
   ));
   // sales
   root._cur = holder.sales;
@@ -973,27 +1066,21 @@ function listTable(cols, rows) {
   return h('table', { class: 'lst' }, h('thead', {}, h('tr', {}, ...cols.map(c => h('th', {}, c)))), h('tbody', {}, ...rows.map(r => h('tr', {}, ...r.map(c => h('td', {}, c))))));
 }
 
-function restoreTrash() {
-  const t = DB.trash || []; if (!t.length) return;
-  const i = t.length === 1 ? 0 : (+Core.digits(prompt(t.map((x, k) => `${k + 1}. ${x.p.name} (${new Date(x.at).toLocaleString('fa-IR')})`).join('\n') + '\nشماره پروفایل برای بازگردانی:', '1')) - 1);
-  if (!(i >= 0 && t[i])) return;
-  const id = 'p' + Date.now(); DB.profiles[id] = t[i].p; t.splice(i, 1); DB.active = id; save(); SALES.rows = null; renderAll(); toast(`«${DB.profiles[id].name}» برگشت`);
+function replaceCur(d) {
+  const p = P(), np = normProfile(d); np.sekanDb = p.sekanDb; if (p.sekanDb) np.prefix = np.prefix || p.sekanDb;
+  DB.profiles[DB.active] = np; save(); SALES.rows = null; renderAll();
 }
-function newProfileDlg() {
-  const cur = P();
-  const dlg = h('div', { class: 'overlay' }, h('div', { class: 'mbox' }, h('div', { class: 'mhead' }, h('b', {}, 'پروفایل جدید')), h('div', { class: 'mbody' },
-    h('label', { class: 'fld' }, h('span', {}, 'اسم'), h('input', { id: 'npName', placeholder: 'مثلاً آهن گلیج' })),
-    h('label', { class: 'fld' }, h('span', {}, 'نوع کار'), h('select', { id: 'npType' }, ...Object.entries(PTYPES).map(([k, t]) => h('option', { value: k }, t.label)))),
-    h('label', { class: 'chk' }, h('input', { type: 'checkbox', id: 'npCopy' }), ` لیست کالا/اشخاص و واحدها را از «${cur.name}» کپی کن`),
-    h('div', { class: 'row' },
-      h('button', { class: 'primary', onclick: () => {
-        const n = $('#npName').value.trim(); if (!n) return toast('اسم را بنویس', 1);
-        const np = newProfile(n); np.type = $('#npType').value; np.prefix = n;
-        if ($('#npCopy').checked) { np.kala = JSON.parse(JSON.stringify(cur.kala)); np.persons = JSON.parse(JSON.stringify(cur.persons)); np.sales.units = Object.assign({}, cur.sales.units); }
-        const id = 'p' + Date.now(); DB.profiles[id] = np; DB.active = id; save(); SALES.rows = null; dlg.remove(); renderAll(); toast('ساخته شد. در تنظیمات دیتابیس سکانش را انتخاب کن');
-      } }, 'بساز'),
-      h('button', { onclick: () => dlg.remove() }, 'انصراف')))));
-  document.body.append(dlg); setTimeout(() => $('#npName').focus(), 0);
+async function versionsDlg() {
+  const p = P(), r = await getCfg(p.sekanDb); if (!r) return toast('SekanBridge وصل نیست', 1);
+  if (!r.versions.length) return toast('هنوز نسخه قبلی ذخیره نشده (هر ۳۰ دقیقه کار، یک نسخه نگه داشته می‌شود)');
+  const lbl = v => { const d = new Date(`${v.slice(0, 4)}-${v.slice(4, 6)}-${v.slice(6, 8)}T${v.slice(9, 11)}:${v.slice(11, 13)}:${v.slice(13, 15)}`); return d.toLocaleString('fa-IR'); };
+  const dlg = h('div', { class: 'overlay' }, h('div', { class: 'mbox' }, h('div', { class: 'mhead' }, h('b', {}, `نسخه‌های قبلی «${p.sekanDb}»`)), h('div', { class: 'mbody' },
+    h('p', { class: 'muted' }, 'تنظیمات فعلی با نسخه انتخابی جایگزین می‌شود.'),
+    ...r.versions.map(v => h('div', { class: 'row' }, h('span', {}, lbl(v)), h('button', { onclick: async () => {
+      const x = await getCfg(p.sekanDb, v); if (!x || !x.data) return toast('خوانده نشد', 1);
+      if (!confirm(`برگشت به نسخه ${lbl(v)}؟`)) return; dlg.remove(); replaceCur(x.data); toast('برگشت به نسخه ' + lbl(v)); } }, 'برگرد به این'))),
+    h('div', { class: 'row' }, h('button', { onclick: () => dlg.remove() }, 'بستن')))));
+  document.body.append(dlg);
 }
 const PTYPES = {
   kafe: { label: '☕ کافه (فروش صندوق + تولید)', tabs: ['pSales', 'pProd', 'pSet', 'pHelp'] },
@@ -1012,7 +1099,7 @@ function renderAll() { applyType(); P()._kByCode = null; renderHeader(); renderS
 // ---- direct link to Sekan via local SekanBridge (read-only) ----
 async function syncSekan() {
   const p = P(), db = (p.sekanDb || '').trim();
-  if (!db) return toast('اسم دیتابیس سکان را بنویس (مثلاً kafe)', 1);
+  if (!db) return toast('این مجموعه به دفتر سکان وصل نیست (تنظیمات)', 1);
   let d;
   if (!(await ensureBridge())) return;
   try {
@@ -1030,27 +1117,17 @@ async function syncSekan() {
   toast(`از سکان: ${p.kala.length} کالا، ${p.persons.length} شخص، ${neg} کالای منفی`);
 }
 
-let SEKAN_DBS = null, SEKAN_PING = false;
-function sekanDbPick(p) {
-  if (!SEKAN_DBS && !SEKAN_PING) { SEKAN_PING = true; fetch('http://localhost:8765/ping', { cache: 'no-store' }).then(r => r.json()).then(d => { if (d.ok) { SEKAN_DBS = d.dbs; if (SETTAB === 'gen') renderSettings(); } }).catch(() => {}); }
-  const list = [...new Set([...(SEKAN_DBS || []), ...(p.sekanDb ? [p.sekanDb] : [])])];
-  const sel = h('select', { onchange: e => { p.sekanDb = e.target.value; save(); renderSettings(); } },
-    h('option', { value: '' }, list.length ? '— دفتر سکان را انتخاب کن —' : '(SekanBridge باز نیست)'),
-    ...list.map(n => { const used = Object.values(DB.profiles).find(q => q !== p && q.sekanDb === n); return h('option', { value: n, selected: n === p.sekanDb }, n + (used ? `  (پروفایل ${used.name})` : '')); }));
-  return h('label', { class: 'fld' }, h('span', {}, 'دفتر سکان این پروفایل'), sel,
-    h('button', { title: 'به‌روزرسانی لیست دفترها', onclick: async () => { const d = await ensureBridge(); if (d) { SEKAN_DBS = d.dbs; renderSettings(); } } }, '🔄'));
-}
-
+let SEKAN_DBS = null;
 async function pingBridge() {
   try { const r = await fetch('http://localhost:8765/ping', { cache: 'no-store' }); const d = await r.json(); return d.ok ? d : null; } catch (e) { return null; }
 }
 // starts SekanBridge in background through the sekanbridge:// link (installed by install.bat), then waits for it
-async function ensureBridge() {
-  let d = await pingBridge(); if (d) return d;
-  toast('در حال روشن کردن SekanBridge…');
+async function ensureBridge(quiet) {
+  let d = await pingBridge(); if (d) { SEKAN_DBS = d.dbs; BRIDGE_V = +d.version || 0; return d; }
+  if (!quiet) toast('در حال روشن کردن SekanBridge…');
   const f = h('iframe', { style: 'display:none', src: 'sekanbridge://start' }); document.body.append(f); setTimeout(() => f.remove(), 3000);
-  for (let i = 0; i < 25; i++) { await new Promise(r => setTimeout(r, 1000)); d = await pingBridge(); if (d) { toast('SekanBridge وصل شد'); return d; } }
-  toast('SekanBridge روشن نشد؛ install.bat را روی این کامپیوتر اجرا کرده‌ای؟', 1); return null;
+  for (let i = 0; i < 25; i++) { await new Promise(r => setTimeout(r, 1000)); d = await pingBridge(); if (d) { SEKAN_DBS = d.dbs; BRIDGE_V = +d.version || 0; if (!quiet) toast('SekanBridge وصل شد'); return d; } }
+  if (!quiet) toast('SekanBridge روشن نشد؛ install.bat را روی این کامپیوتر اجرا کرده‌ای؟', 1); return null;
 }
 </script>
 <script>// ================= LIST MODALS =================
@@ -1386,7 +1463,7 @@ function semiCard(items) {
 // ---- production from negative stock read live from Sekan (via SekanBridge) ----
 async function fillFromStock() {
   const p = P(), R = p.prod;
-  if (!p.sekanDb) return toast('اول در تنظیمات، دفتر سکان این پروفایل را انتخاب کن', 1);
+  if (!p.sekanDb) return toast('اول بالای صفحه دفتر سکان را انتخاب کن', 1);
   if (!R.recipes.length) return toast('هنوز فرمولی وارد نشده', 1);
   if (!(await ensureBridge())) return;
   await refreshSekanNext();
@@ -1570,6 +1647,7 @@ function renderBank() {
 }
 
 renderAll();
+bootBridge();
 </script>
 <script>if(location.protocol.startsWith("http")&&"serviceWorker" in navigator)navigator.serviceWorker.register("sw.js");</script></body>
 </html>
