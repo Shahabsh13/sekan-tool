@@ -913,6 +913,8 @@ function renderSettings() {
     h('div', { class: 'row' },
       field('نام پروفایل', () => p.name, v => { p.name = v || p.name; }, { after: renderHeader }),
       field('پیشوند نام فایل', () => p.prefix, v => { p.prefix = v; }),
+      h('label', { class: 'fld' }, h('span', {}, 'نوع کار'), h('select', { onchange: e => { p.type = e.target.value; save(); applyType(); renderAll(); } },
+        ...Object.entries(PTYPES).map(([k, t]) => h('option', { value: k, selected: (p.type || 'kafe') === k }, t.label)))),
       h('button', { onclick: () => { const n = prompt('نام پروفایل جدید:'); if (!n) return; const id = 'p' + Date.now(); DB.profiles[id] = newProfile(n); DB.active = id; save(); SALES.rows = null; renderAll(); } }, '+ پروفایل جدید'),
       h('button', { class: 'danger', onclick: () => { if (Object.keys(DB.profiles).length < 2) return toast('حداقل یک پروفایل لازم است', 1); if (!confirm(`پروفایل «${p.name}» حذف شود؟`)) return; delete DB.profiles[DB.active]; DB.active = Object.keys(DB.profiles)[0]; save(); SALES.rows = null; renderAll(); } }, 'حذف پروفایل')),
     h('div', { class: 'row' },
@@ -970,7 +972,19 @@ function listTable(cols, rows) {
   return h('table', { class: 'lst' }, h('thead', {}, h('tr', {}, ...cols.map(c => h('th', {}, c)))), h('tbody', {}, ...rows.map(r => h('tr', {}, ...r.map(c => h('td', {}, c))))));
 }
 
-function renderAll() { P()._kByCode = null; renderHeader(); renderSales(); renderProd(); renderSettings(); if (typeof renderBank === 'function') renderBank(); }
+const PTYPES = {
+  kafe: { label: '☕ کافه (فروش صندوق + تولید)', tabs: ['pSales', 'pProd', 'pSet', 'pHelp'] },
+  morgh: { label: '🐔 مرغ (واریزی → فاکتور مرغ)', tabs: ['pBank', 'pSales', 'pSet', 'pHelp'] },
+  ahan: { label: '🔩 آهن‌فروشی (واریزی → فاکتور با ارزش افزوده)', tabs: ['pBank', 'pSet', 'pHelp'] }
+};
+function applyType() {
+  const t = PTYPES[P().type] || PTYPES.kafe;
+  $$('.tab').forEach(b => { b.hidden = !t.tabs.includes(b.dataset.page); });
+  const cur = $$('.tab').find(b => b.classList.contains('on') && !b.hidden) || $$('.tab').find(b => !b.hidden);
+  $$('.tab').forEach(x => x.classList.toggle('on', x === cur));
+  $$('.page').forEach(pg => pg.hidden = pg.id !== cur.dataset.page);
+}
+function renderAll() { applyType(); P()._kByCode = null; renderHeader(); renderSales(); renderProd(); renderSettings(); if (typeof renderBank === 'function') renderBank(); }
 
 // ---- direct link to Sekan via local SekanBridge (read-only) ----
 async function syncSekan() {
