@@ -915,8 +915,9 @@ function renderSettings() {
       field('پیشوند نام فایل', () => p.prefix, v => { p.prefix = v; }),
       h('label', { class: 'fld' }, h('span', {}, 'نوع کار'), h('select', { onchange: e => { p.type = e.target.value; save(); applyType(); renderAll(); } },
         ...Object.entries(PTYPES).map(([k, t]) => h('option', { value: k, selected: (p.type || 'kafe') === k }, t.label)))),
-      h('button', { onclick: () => { const n = prompt('نام پروفایل جدید:'); if (!n) return; const id = 'p' + Date.now(); DB.profiles[id] = newProfile(n); DB.active = id; save(); SALES.rows = null; renderAll(); } }, '+ پروفایل جدید'),
-      h('button', { class: 'danger', onclick: () => { if (Object.keys(DB.profiles).length < 2) return toast('حداقل یک پروفایل لازم است', 1); if (!confirm(`پروفایل «${p.name}» حذف شود؟`)) return; delete DB.profiles[DB.active]; DB.active = Object.keys(DB.profiles)[0]; save(); SALES.rows = null; renderAll(); } }, 'حذف پروفایل')),
+      h('button', { onclick: newProfileDlg }, '+ پروفایل جدید'),
+      h('button', { class: 'danger', onclick: () => { if (Object.keys(DB.profiles).length < 2) return toast('حداقل یک پروفایل لازم است', 1); if (prompt(`برای حذف پروفایل «${p.name}» اسمش را تایپ کن:`) !== p.name) return toast('حذف نشد'); (DB.trash = DB.trash || []).unshift({ p, at: Date.now() }); DB.trash = DB.trash.slice(0, 5); delete DB.profiles[DB.active]; DB.active = Object.keys(DB.profiles)[0]; save(); SALES.rows = null; renderAll(); toast('حذف شد؛ از «♻️ حذف‌شده‌ها» برمی‌گردد'); } }, 'حذف پروفایل'),
+      (DB.trash || []).length ? h('button', { onclick: restoreTrash }, `♻️ حذف‌شده‌ها (${DB.trash.length})`) : null),
     h('div', { class: 'row' },
       sekanDbPick(p),
       h('button', { class: 'primary', onclick: () => syncSekan() }, '🔌 دریافت از سکان'),
@@ -972,6 +973,28 @@ function listTable(cols, rows) {
   return h('table', { class: 'lst' }, h('thead', {}, h('tr', {}, ...cols.map(c => h('th', {}, c)))), h('tbody', {}, ...rows.map(r => h('tr', {}, ...r.map(c => h('td', {}, c))))));
 }
 
+function restoreTrash() {
+  const t = DB.trash || []; if (!t.length) return;
+  const i = t.length === 1 ? 0 : (+Core.digits(prompt(t.map((x, k) => `${k + 1}. ${x.p.name} (${new Date(x.at).toLocaleString('fa-IR')})`).join('\n') + '\nشماره پروفایل برای بازگردانی:', '1')) - 1);
+  if (!(i >= 0 && t[i])) return;
+  const id = 'p' + Date.now(); DB.profiles[id] = t[i].p; t.splice(i, 1); DB.active = id; save(); SALES.rows = null; renderAll(); toast(`«${DB.profiles[id].name}» برگشت`);
+}
+function newProfileDlg() {
+  const cur = P();
+  const dlg = h('div', { class: 'overlay' }, h('div', { class: 'mbox' }, h('div', { class: 'mhead' }, h('b', {}, 'پروفایل جدید')), h('div', { class: 'mbody' },
+    h('label', { class: 'fld' }, h('span', {}, 'اسم'), h('input', { id: 'npName', placeholder: 'مثلاً آهن گلیج' })),
+    h('label', { class: 'fld' }, h('span', {}, 'نوع کار'), h('select', { id: 'npType' }, ...Object.entries(PTYPES).map(([k, t]) => h('option', { value: k }, t.label)))),
+    h('label', { class: 'chk' }, h('input', { type: 'checkbox', id: 'npCopy' }), ` لیست کالا/اشخاص و واحدها را از «${cur.name}» کپی کن`),
+    h('div', { class: 'row' },
+      h('button', { class: 'primary', onclick: () => {
+        const n = $('#npName').value.trim(); if (!n) return toast('اسم را بنویس', 1);
+        const np = newProfile(n); np.type = $('#npType').value; np.prefix = n;
+        if ($('#npCopy').checked) { np.kala = JSON.parse(JSON.stringify(cur.kala)); np.persons = JSON.parse(JSON.stringify(cur.persons)); np.sales.units = Object.assign({}, cur.sales.units); }
+        const id = 'p' + Date.now(); DB.profiles[id] = np; DB.active = id; save(); SALES.rows = null; dlg.remove(); renderAll(); toast('ساخته شد. در تنظیمات دیتابیس سکانش را انتخاب کن');
+      } }, 'بساز'),
+      h('button', { onclick: () => dlg.remove() }, 'انصراف')))));
+  document.body.append(dlg); setTimeout(() => $('#npName').focus(), 0);
+}
 const PTYPES = {
   kafe: { label: '☕ کافه (فروش صندوق + تولید)', tabs: ['pSales', 'pProd', 'pSet', 'pHelp'] },
   morgh: { label: '🐔 مرغ (واریزی → فاکتور مرغ)', tabs: ['pBank', 'pSales', 'pSet', 'pHelp'] },
