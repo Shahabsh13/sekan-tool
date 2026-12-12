@@ -1506,7 +1506,7 @@ const BANK = { busy: false, log: '', f: { cat: 'in', bank: '', q: '' }, toman: t
 function newBank() {
   return { key: '', model: 'gemini-2.5-flash', mask: 18, owner: '', rules: JSON.parse(JSON.stringify(Stmt.DEF_RULES)), people: {}, tx: [] };
 }
-const B = () => { const p = P(); p.bank = Object.assign(newBank(), p.bank || {}); if (!p.bank.rules || Array.isArray(p.bank.rules)) p.bank.rules = JSON.parse(JSON.stringify(Stmt.DEF_RULES)); return p.bank; };
+const B = () => { const p = P(); if (!p.bank) p.bank = newBank(); else { const d = newBank(); for (const k in d) if (!(k in p.bank)) p.bank[k] = d[k]; } if (!p.bank.rules || Array.isArray(p.bank.rules)) p.bank.rules = JSON.parse(JSON.stringify(Stmt.DEF_RULES)); return p.bank; };
 const CAT_COL = { sale: '#1b8a4b', shaparak: '#8a6d1b', loan: '#7a3db8', personal: '#b8443d', fee: '#888', out: '#555', review: '#d07a00' };
 function reclass() { const b = B(); for (const t of b.tx) t.cat = Stmt.classify(t, b.rules, b.people, b.owner); }
 function addTx(list) {
@@ -1601,6 +1601,9 @@ function renderBank() {
     h('div', { class: 'row' }, ta('shaparak'), ta('loan'), ta('personal'), ta('review')),
     h('h4', {}, `اشخاصی که دسته‌شان را خودت تعیین کردی (${ppl.length})`),
     ppl.length ? h('div', { class: 'chips' }, ...ppl.map(([w, c]) => h('span', { class: 'chip' }, `${w}: ${Stmt.CATS[c]} `, h('button', { class: 'x', onclick: () => { delete b.people[w]; reclass(); save(); renderBank(); } }, '✕')))) : h('p', { class: 'muted' }, 'هنوز نه. دسته هر ردیفی را عوض کنی، برای همان شخص یاد گرفته می‌شود.'),
+    h('div', { class: 'row' },
+      ppl.length ? h('button', { class: 'danger', onclick: () => { if (!confirm(`همه ${ppl.length} شخص یادگرفته پاک شوند؟`)) return; b.people = {}; reclass(); save(); renderBank(); toast('اشخاص یادگرفته پاک شدند'); } }, '🗑 پاک کردن اشخاص یادگرفته') : null,
+      h('button', { class: 'danger', onclick: () => { if (!confirm('همه قانون‌ها پاک شوند؟ (کلمه‌ها به حالت اول برمی‌گردند، اشخاص یادگرفته، تغییرهای دستی و صاحب حساب پاک می‌شوند؛ تراکنش‌ها می‌مانند)')) return; b.rules = JSON.parse(JSON.stringify(Stmt.DEF_RULES)); b.people = {}; b.owner = ''; b.tx.forEach(t => { delete t.manual; }); reclass(); save(); renderBank(); toast('قانون‌ها پاک شدند'); } }, '↺ پاک کردن همه قانون‌ها')),
     h('h4', {}, 'خواندن عکس صورتحساب (اختیاری، با Gemini)'),
     h('div', { class: 'row' },
       field('کلید Gemini', () => b.key, v => { b.key = v; }, { ph: 'AIza…' }),
