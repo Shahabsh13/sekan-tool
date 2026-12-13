@@ -108,7 +108,7 @@ table.lst{max-width:700px;border:1px solid var(--line);border-radius:10px;margin
 tr.off td{opacity:.45}
 .empty{text-align:center;color:var(--mut);padding:60px;background:#fff;border-radius:16px;box-shadow:var(--sh)}
 </style>
-<link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#4f46e5"></head>
+<link rel="manifest" href="manifest.webmanifest"></head>
 <body>
 <header>
   <h1><span class="logo">⚓</span>فایل موقت سکان</h1>
@@ -1797,6 +1797,9 @@ function ironSection(money) {
   sec2.append(h('div', { class: 'row' },
     h('button', { onclick: () => syncSekan() }, '🔌 دریافت از سکان'),
     h('button', { class: 'primary', onclick: () => nin.click() }, '📥 اکسل فروش نوید'), nin,
+    (ir.navid.length || B().tx.length) ? h('button', { class: 'danger', onclick: () => {
+      if (!confirm('فایل نوید و تراکنش‌های بانک پاک شود تا فایل‌های بعدی را بزنی؟\nتنظیمات، تطبیق کالاها و قانون‌های بانک می‌مانند؛ علامت «ساخته‌شده» هم می‌ماند تا فاکتور تکراری ساخته نشود.')) return;
+      ir.navid = []; ir.navidName = ''; ir.skip = {}; ir.salt = {}; B().tx = []; save(); renderIron(); if (typeof renderBank === 'function') renderBank(); toast('پاک شد'); } }, '🗑 پاک کردن') : null,
     ir.navid.length ? h('span', { class: 'muted' }, `${ir.navidName}: ${ir.navid.length} ردیف، ${ir.navid[0].date} تا ${ir.navid[ir.navid.length - 1].date}`) : h('span', { class: 'muted' }, 'اقلام و قیمت هر روز از این فایل برداشته می‌شود (قیمت‌ها بدون ارزش افزوده).')));
   // settings
   const tf = (l, k, cls = 'sm') => field(l, () => ir[k], v => { ir[k] = v === '' ? '' : (isNaN(+Core.digits(v)) ? v : +Core.digits(v)); }, { cls, after: renderIron });
