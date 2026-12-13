@@ -116,6 +116,7 @@ tr.off td{opacity:.45}
     <button class="tab on" data-page="pSales">فروش</button>
     <button class="tab" data-page="pProd">تولید</button>
     <button class="tab" data-page="pBank">واریزی‌ها</button>
+    <button class="tab" data-page="pIron">فاکتور فروش</button>
     <button class="tab" data-page="pSet">تنظیمات</button>
     <button class="tab" data-page="pHelp">راهنما</button>
   </nav>
@@ -145,6 +146,7 @@ tr.off td{opacity:.45}
     <div id="prodBody"></div>
   </div>
   <div class="page" id="pBank" hidden><div id="bankBody"></div></div>
+  <div class="page" id="pIron" hidden><div id="ironBody"></div></div>
   <div class="page" id="pSet" hidden><div id="settingsBody"></div></div>
 <div class="page" id="pHelp" hidden><div class="help">
 <nav class="htoc">
@@ -1267,7 +1269,7 @@ async function versionsDlg() {
 const PTYPES = {
   kafe: { label: '☕ کافه (فروش صندوق + تولید)', tabs: ['pSales', 'pProd', 'pSet', 'pHelp'] },
   morgh: { label: '🐔 مرغ (واریزی → فاکتور مرغ)', tabs: ['pBank', 'pSales', 'pSet', 'pHelp'] },
-  ahan: { label: '🔩 آهن‌فروشی (واریزی → فاکتور با ارزش افزوده)', tabs: ['pBank', 'pSet', 'pHelp'] }
+  ahan: { label: '🔩 آهن‌فروشی (واریزی → فاکتور با ارزش افزوده)', tabs: ['pBank', 'pIron', 'pSet', 'pHelp'] }
 };
 function applyType() {
   const t = PTYPES[P().type] || PTYPES.kafe;
@@ -1277,6 +1279,7 @@ function applyType() {
   $$('.page').forEach(pg => pg.hidden = pg.id !== cur.dataset.page);
 }
 function renderAll() { applyType(); P()._kByCode = null; renderHeader(); renderSales(); renderProd(); renderSettings(); if (typeof renderBank === 'function') renderBank(); }
+function renderBankAll() { renderBank(); }
 
 // ---- direct link to Sekan via local SekanBridge (read-only) ----
 async function syncSekan() {
@@ -1695,7 +1698,7 @@ async function importNavid(f) {
   const wb = XLSX.read(await f.arrayBuffer(), { type: 'array' });
   const rows = Iron.parseNavid(XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: '' }));
   if (!rows.length) throw new Error('ردیف فروشی در فایل نبود');
-  const ir = IR(); ir.navid = rows; ir.navidName = f.name; save(); renderBank();
+  const ir = IR(); ir.navid = rows; ir.navidName = f.name; save(); renderIron();
   toast(`${rows.length} ردیف فروش نوید (${rows[0].date} تا ${rows[rows.length - 1].date})`);
 }
 function ironDeposits() {
@@ -1725,32 +1728,47 @@ async function ironZip(list, end) {
     download(`${safe(P().prefix || P().name)}_فاکتور_واریزی_${list[0].dep.date.replace(/\//g, '-')}_تا_${list[list.length - 1].dep.date.replace(/\//g, '-')}.zip`, await zip.generateAsync({ type: 'blob' }));
     if (confirm(`${list.length} فاکتور ساخته شد. این واریزی‌ها «ساخته‌شده» علامت بخورند و شماره‌ها جلو برود؟\nسند ${end.doc} · فاکتور ${end.sh} · حواله ${end.havale} · مبنا ${end.mabna} · ردیف ${end.aghlamid}`)) {
       const ir = IR(), at = Date.now(); for (const v of list) ir.done[v.dep.txid] = { doc: v.nums.doc, sh: v.nums.sh, at, total: v.total };
-      Object.assign(P().sales.next, end); save(); renderBank(); toast('ثبت شد');
+      Object.assign(P().sales.next, end); save(); renderIron(); toast('ثبت شد');
     }
   } catch (e) { toast(e.message, 1); }
 }
+function renderIron() {
+  const el = $('#ironBody'); if (!el) return; el.innerHTML = '';
+  if (P().type !== 'ahan') return;
+  el.append(ironSection(a => fmt(BANK.toman ? Math.round(a / 10) : a)));
+}
+function ironPriceTable(res) {
+  // prices actually used, per day and item (from Navid; a day without a price uses the last earlier day)
+  const m = new Map();
+  for (const v of res.invoices) for (const l of v.lines) { const k = v.dep.date + '|' + l.navid; if (!m.has(k)) m.set(k, [v.dep.date, l.navid, l.price, l.priceFrom]); }
+  const rows = [...m.values()].sort((a, b) => a[0].localeCompare(b[0]) || a[1].localeCompare(b[1], 'fa'));
+  return h('details', { class: 'sec', open: IRON.pr || undefined, ontoggle: e => { IRON.pr = e.target.open; } }, h('summary', {}, `💲 قیمت‌های استفاده‌شده (${rows.length})`),
+    h('p', { class: 'muted' }, 'قیمت هر کالا = قیمت نوید همان روز (بدون ارزش افزوده، رند به هزار ریال). اگر آن روز فروش نداشت، از آخرین روز قبلش.'),
+    h('table', { class: 'lst' }, h('thead', {}, h('tr', {}, ...['تاریخ فاکتور', 'کالای نوید', 'فی (ریال)', 'قیمت از روز'].map(x => h('th', {}, x)))),
+      h('tbody', {}, ...rows.map(r => h('tr', {}, h('td', {}, r[0]), h('td', {}, r[1]), h('td', { class: 'n' }, fmt(r[2])), h('td', { class: r[3] !== r[0] ? 'bad' : '' }, r[3] === r[0] ? r[3] : r[3] + ' (روز قبل)'))))));
+}
 function ironSection(money) {
-  const p = P(), ir = IR(), sec2 = h('section', { class: 'sec' }, h('h3', {}, '۳. ساخت فاکتور فروش از واریزی‌های «فروش»'));
+  const p = P(), ir = IR(), sec2 = h('section', { class: 'sec' }, h('h3', {}, 'ساخت فاکتور فروش از واریزی‌های «فروش»'));
   const nin = h('input', { type: 'file', accept: '.xls,.xlsx', hidden: true, onchange: async () => { const f = nin.files[0]; nin.value = ''; if (f) try { await importNavid(f); } catch (e) { toast(e.message, 1); } } });
   sec2.append(h('div', { class: 'row' },
     h('button', { onclick: () => syncSekan() }, '🔌 دریافت از سکان'),
     h('button', { class: 'primary', onclick: () => nin.click() }, '📥 اکسل فروش نوید'), nin,
     ir.navid.length ? h('span', { class: 'muted' }, `${ir.navidName}: ${ir.navid.length} ردیف، ${ir.navid[0].date} تا ${ir.navid[ir.navid.length - 1].date}`) : h('span', { class: 'muted' }, 'اقلام و قیمت هر روز از این فایل برداشته می‌شود (قیمت‌ها بدون ارزش افزوده).')));
   // settings
-  const tf = (l, k, cls = 'sm') => field(l, () => ir[k], v => { ir[k] = v === '' ? '' : (isNaN(+Core.digits(v)) ? v : +Core.digits(v)); }, { cls, after: renderBank });
+  const tf = (l, k, cls = 'sm') => field(l, () => ir[k], v => { ir[k] = v === '' ? '' : (isNaN(+Core.digits(v)) ? v : +Core.digits(v)); }, { cls, after: renderIron });
   const nx = p.sales.next;
   sec2.append(h('details', { class: 'sec', open: IRON.set || undefined, ontoggle: e => { IRON.set = e.target.open; } }, h('summary', {}, '⚙️ تنظیمات فاکتور'),
     h('div', { class: 'row' }, tf('اسم مشتری', 'custName', ''), tf('کد مشتری', 'custBid'), tf('کد حساب ارزش افزوده', 'vatBid'), tf('ارزش افزوده ٪', 'vat'), tf('شناسه واحد کیلوگرم', 'unitId'), tf('بابت', 'babat')),
     h('div', { class: 'row' }, tf('حداکثر اضافه بر واریزی (تومان)', 'tolToman', '')),
     h('p', { class: 'muted' }, 'تعداد قلم بر اساس مبلغ واریزی (تومان؛ هر خط «تا مبلغ=تعداد»، خط آخر با مبلغ 0 یعنی بیشتر):'),
-    h('textarea', { rows: 5, onchange: e => { const t = []; for (const line of e.target.value.split('\n')) { const m = Core.digits(line).replace(/,/g, '').split('='); if (m.length === 2 && +m[1] > 0) t.push({ max: +m[0] || 0, n: +m[1] }); } if (t.length) { ir.tiers = t; save(); renderBank(); } } },
+    h('textarea', { rows: 5, onchange: e => { const t = []; for (const line of e.target.value.split('\n')) { const m = Core.digits(line).replace(/,/g, '').split('='); if (m.length === 2 && +m[1] > 0) t.push({ max: +m[0] || 0, n: +m[1] }); } if (t.length) { ir.tiers = t; save(); renderIron(); } } },
       ir.tiers.map(t => `${t.max || 0}=${t.n}`).join('\n')),
     h('p', { class: 'muted' }, 'شماره‌های بعدی از سکان خوانده می‌شود (هر کدام بزرگ‌تر بود، همان). اینجا فقط اگر خواستی بالاتر شروع شود پر کن:'),
     (() => { const s = sekanSalesNext(), miss = ['doc', 'havale'].filter(k => s[k] === null); return p.sekanAt && miss.length ? h('div', { class: 'row warnrow' }, h('span', {}, 'SekanBridge این کامپیوتر شماره سند و حواله را نمی‌خواند؛ نسخه جدیدش را نصب کن (install.bat):'), h('a', { class: 'btn', href: 'SekanBridge.zip', download: 'SekanBridge.zip' }, '⬇ SekanBridge جدید')) : null; })(),
     h('div', { class: 'row' }, ...[['doc', 'سند'], ['sh', 'فاکتور'], ['havale', 'حواله'], ['mabna', 'مبنا'], ['aghlamid', 'ردیف اقلام']]
-      .map(([k, l]) => field(l, () => nx[k], v => { nx[k] = Core.digits(v); }, { cls: 'sm', after: renderBank, ph: String(sekanSalesNext()[k] ?? '') }))),
+      .map(([k, l]) => field(l, () => nx[k], v => { nx[k] = Core.digits(v); }, { cls: 'sm', after: renderIron, ph: String(sekanSalesNext()[k] ?? '') }))),
     nextNums() ? h('p', {}, `فاکتور اول با این شماره‌ها ساخته می‌شود: سند ${nextNums().doc} · فاکتور ${nextNums().sh} · حواله ${nextNums().havale} · مبنا ${nextNums().mabna} · ردیف ${nextNums().aghlamid}`) : null,
-    Object.keys(ir.itemMap).length ? h('div', {}, h('h4', {}, 'تطبیق‌های کالای نوید'), listTable(['نوید', 'سکان', ''], Object.entries(ir.itemMap).map(([k, v]) => [k, `${v} - ${(p.kala.find(x => x.code == v) || {}).name || '؟'}`, h('button', { class: 'x', onclick: () => { delete ir.itemMap[k]; save(); renderBank(); } }, '✕')]))) : null));
+    Object.keys(ir.itemMap).length ? h('div', {}, h('h4', {}, 'تطبیق‌های کالای نوید'), listTable(['نوید', 'سکان', ''], Object.entries(ir.itemMap).map(([k, v]) => [k, `${v} - ${(p.kala.find(x => x.code == v) || {}).name || '؟'}`, h('button', { class: 'x', onclick: () => { delete ir.itemMap[k]; save(); renderIron(); } }, '✕')]))) : null));
   const warn = [];
   if (!p.kala.length) warn.push('لیست کالای سکان نیست؛ از تنظیمات «دریافت از سکان» را بزن.');
   if (!ir.navid.length) warn.push('اکسل فروش نوید وارد نشده.');
@@ -1759,43 +1777,45 @@ function ironSection(money) {
   const res = ironPlan(); kalaOptions();
   if (res.unmatched.size) sec2.append(h('div', { class: 'card cbad' }, h('b', {}, `کالاهای نوید که در سکان پیدا نشدند (${res.unmatched.size})`),
     h('table', {}, h('tbody', {}, ...[...res.unmatched].map(([n, err]) => h('tr', {}, h('td', {}, n), h('td', {}, h('small', { class: 'bad' }, err)),
-      h('td', {}, h('input', { list: 'dlKala', class: 'pick', placeholder: 'انتخاب کالا از سکان…', onchange: e => { const c = codeOf(e.target.value); if (!c) return; ir.itemMap[n] = c; save(); renderBank(); } }))))))));
+      h('td', {}, h('input', { list: 'dlKala', class: 'pick', placeholder: 'انتخاب کالا از سکان…', onchange: e => { const c = codeOf(e.target.value); if (!c) return; ir.itemMap[n] = c; save(); renderIron(); } }))))))));
   const ready = res.invoices.filter(v => v.ok && v.nums);
   const all = ironDeposits(), doneN = all.filter(d => ir.done[d.txid]).length, skipN = all.filter(d => ir.skip[d.txid]).length;
   const sumDep = ready.reduce((a, v) => a + v.dep.amount, 0), sumInv = ready.reduce((a, v) => a + v.total, 0);
   sec2.append(h('div', { class: 'summary' },
-    h('span', {}, `${ready.length} فاکتور`), h('span', {}, `واریزی ${money(sumDep)}`), h('span', {}, `فاکتورها ${money(sumInv)}`),
+    h('span', {}, `${ready.length} فاکتور`), h('span', {}, `واریزی ${money(sumDep)}`), h('span', {}, `فاکتورها ${money(sumInv)}`), h('span', {}, `ارزش افزوده ${money(ready.reduce((a, v) => a + v.lines.reduce((b, l) => b + Math.round(l.qty * l.price * ir.vat / 100), 0), 0))}`), h('span', {}, `${ready.reduce((a, v) => a + v.lines.length, 0)} ردیف`),
     h('span', { class: 'muted' }, `اضافه ${money(sumInv - sumDep)}`),
     doneN ? h('span', { class: 'muted' }, `${doneN} ساخته‌شده قبلی`) : null, skipN ? h('span', { class: 'muted' }, `${skipN} کنار گذاشته`) : null,
     h('button', { class: 'primary', disabled: !ready.length || undefined, onclick: async () => {
       if (p.sekanDb && await ensureBridge(true)) await refreshSekanNext();
       const r2 = ironPlan(); ironZip(r2.invoices.filter(v => v.ok && v.nums), r2.end); } }, '⬇ دانلود همه (ZIP)')));
+  sec2.append(ironPriceTable(res));
   const tb = h('tbody');
   for (const v of res.invoices) {
     const id = v.dep.txid, open = IRON.open[id];
     tb.append(h('tr', { class: v.ok ? '' : 'rowbad' },
       h('td', {}, v.dep.date), h('td', {}, v.dep.bank), h('td', { class: 'n' }, money(v.dep.amount)),
-      h('td', { style: 'min-width:260px' }, v.lines.map(l => `${l.k.name} ${fmtQ(l.qty)} کیلو`).join('، ')),
+      h('td', { style: 'min-width:260px' }, v.lines.map(l => `${l.k.name} ${fmtQ(l.qty)} کیلو × ${fmt(l.price)}`).join('، ')),
+      h('td', { class: 'n' }, v.lines.length), h('td', { class: 'n' }, v.ok ? money(v.lines.reduce((a, l) => a + Math.round(l.qty * l.price * ir.vat / 100), 0)) : ''),
       h('td', { class: 'n' }, v.ok ? money(v.total) : ''), h('td', { class: 'n' }, v.ok ? money(v.over) : ''),
       h('td', {}, v.warn.length ? h('small', { class: 'bad' }, v.warn.join('؛ ')) : h('small', { class: 'ok' }, '✓')),
       h('td', { style: 'white-space:nowrap' },
-        h('button', { title: 'جزئیات', onclick: () => { IRON.open[id] = !open; renderBank(); } }, open ? '▴' : '▾'),
-        h('button', { title: 'ترکیب دیگر اقلام', onclick: () => { ir.salt[id] = (ir.salt[id] || 0) + 1; save(); renderBank(); } }, '🎲'),
+        h('button', { title: 'جزئیات', onclick: () => { IRON.open[id] = !open; renderIron(); } }, open ? '▴' : '▾'),
+        h('button', { title: 'ترکیب دیگر اقلام', onclick: () => { ir.salt[id] = (ir.salt[id] || 0) + 1; save(); renderIron(); } }, '🎲'),
         v.ok && v.nums ? h('button', { title: 'دانلود همین', onclick: () => { try { const f = ironFile(v); download(f.name, f.xml); } catch (e) { toast(e.message, 1); } } }, '⬇') : null,
-        h('button', { title: 'کنار بگذار', onclick: () => { ir.skip[id] = 1; save(); renderBank(); } }, '✕'))));
-    if (open) tb.append(h('tr', {}, h('td', { colspan: 8 }, h('table', { class: 'lst' },
+        h('button', { title: 'کنار بگذار', onclick: () => { ir.skip[id] = 1; save(); renderIron(); } }, '✕'))));
+    if (open) tb.append(h('tr', {}, h('td', { colspan: 10 }, h('table', { class: 'lst' },
       h('thead', {}, h('tr', {}, ...['کالای نوید', 'کالای سکان', 'کیلو', 'فی (ریال)', 'قیمت از', 'جمع', 'ارزش افزوده'].map(x => h('th', {}, x)))),
       h('tbody', {}, ...v.lines.map(l => h('tr', {}, h('td', {}, l.navid), h('td', {}, `${l.k.name} (${l.k.code})`), h('td', { class: 'n' }, fmtQ(l.qty)), h('td', { class: 'n' }, fmt(l.price)),
         h('td', {}, l.priceFrom), h('td', { class: 'n' }, fmt(l.qty * l.price)), h('td', { class: 'n' }, fmt(Math.round(l.qty * l.price * ir.vat / 100))))))),
       v.nums ? h('small', { class: 'muted' }, `سند ${v.nums.doc} · فاکتور ${v.nums.sh} · حواله ${v.nums.havale}`) : null,
       v.skipped ? h('small', { class: 'muted' }, ` · با قیمت غیرعادی کنار رفت: ${v.skipped.join('، ')}`) : null)));
   }
-  sec2.append(h('table', { class: 'lst' }, h('thead', {}, h('tr', {}, ...['تاریخ', 'بانک', 'واریزی', 'اقلام', 'جمع فاکتور', 'اضافه', 'توضیح', ''].map(x => h('th', {}, x)))), tb));
+  sec2.append(h('table', { class: 'lst' }, h('thead', {}, h('tr', {}, ...['تاریخ', 'بانک', 'واریزی', 'اقلام (کیلو × فی ریال)', 'ردیف', 'ارزش افزوده', 'جمع فاکتور', 'اضافه', 'توضیح', ''].map(x => h('th', {}, x)))), tb));
   const extra = all.filter(d => ir.done[d.txid] || ir.skip[d.txid]);
   if (extra.length) sec2.append(h('details', {}, h('summary', {}, `ساخته‌شده یا کنار گذاشته (${extra.length})`),
     h('table', { class: 'lst' }, h('tbody', {}, ...extra.map(d => h('tr', {}, h('td', {}, d.date), h('td', {}, d.bank), h('td', { class: 'n' }, money(d.amount)),
       h('td', {}, ir.done[d.txid] ? `ساخته شد، فاکتور ${ir.done[d.txid].sh}` : 'کنار گذاشته'),
-      h('td', {}, h('button', { onclick: () => { delete ir.done[d.txid]; delete ir.skip[d.txid]; save(); renderBank(); } }, '↩ برگردان'))))))));
+      h('td', {}, h('button', { onclick: () => { delete ir.done[d.txid]; delete ir.skip[d.txid]; save(); renderIron(); } }, '↩ برگردان'))))))));
   sec2.append(h('p', { class: 'muted' }, 'همه نسیه به «' + ir.custName + '». سکان تاریخ فایل را نمی‌خواند؛ تاریخ هر فاکتور اول اسم فایل است، موقع باز کردن دستی عوضش کن.'));
   return sec2;
 }
@@ -1946,7 +1966,7 @@ function renderBank() {
     h('table', { class: 'lst' }, h('thead', {}, h('tr', {}, ...['تاریخ', 'ساعت', 'بانک', 'نوع', 'طرف', 'شرح', 'مبلغ', 'دسته', 'دلیل'].map(x => h('th', {}, x)))), tb),
     h('p', {}, `در این لیست: ${list.length} ردیف — فروش ${sel.length} ردیف، جمع ${money(sel.reduce((a, t) => a + t.amount, 0))} ${BANK.toman ? 'تومان' : 'ریال'}`),
     P().type === 'ahan' ? null : h('p', { class: 'muted' }, 'ساخت فاکتور از واریزی فعلاً برای آهن‌فروشی است.')));
-  if (P().type === 'ahan') el.append(ironSection(money));
+  if (P().type === 'ahan') { el.append(h('p', { class: 'muted' }, 'واریزی‌های «فروش» در تب «فاکتور فروش» به فاکتور تبدیل می‌شوند.')); renderIron(); }
 }
 
 renderAll();
