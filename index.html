@@ -1689,7 +1689,7 @@ async function refreshSekanNext() {
 // ================= IRON: deposits -> VAT invoices (UI) =================
 const IRON = { set: false, open: {} };
 function newIron() {
-  return { navid: [], navidName: '', itemMap: {}, custBid: 7073, custName: 'متفرقه', vatBid: 7075, vat: 10, tolToman: 20000, unitId: 1, babat: '',
+  return { navid: [], navidName: '', itemMap: {}, custBid: 7073, custName: 'متفرقه', vatBid: 7075, vat: 10, tolToman: 20000, staleDays: 3, unitId: 1, babat: '',
     tiers: Iron.DEF_TIERS.map(t => ({ max: t.max === Infinity ? 0 : t.max, n: t.n })), salt: {}, skip: {}, done: {} };
 }
 const IR = () => { const p = P(); if (!p.iron) p.iron = newIron(); else { const d = newIron(); for (const k in d) if (!(k in p.iron)) p.iron[k] = d[k]; } return p.iron; };
@@ -1737,6 +1737,22 @@ function renderIron() {
   if (P().type !== 'ahan') return;
   el.append(ironSection(a => fmt(BANK.toman ? Math.round(a / 10) : a)));
 }
+function jDays(a, b) { // days between two jalali dates 'yyyy/mm/dd'
+  const g = d => { const [y, m, x] = Core.digits(d).split(/[\/-]/).map(Number), r = Core.j2g(y, m, x); return Date.UTC(r[0], r[1] - 1, r[2]); };
+  try { return Math.round((g(a) - g(b)) / 864e5); } catch (e) { return 0; }
+}
+function ironVat(v, ir) { return v.lines.reduce((a, l) => a + Math.round(l.qty * l.price * ir.vat / 100), 0); }
+function ironStale(v, ir) { return v.lines.filter(l => l.priceFrom && jDays(v.dep.date, l.priceFrom) > (+ir.staleDays || 3)); }
+function ironExcel(res, ir) {
+  const rows = [['تاریخ', 'بانک', 'واریزی (ریال)', 'شماره فاکتور', 'شماره سند', 'تعداد ردیف', 'کالای سکان', 'کد', 'کیلو', 'فی (ریال)', 'قیمت از روز', 'جمع ردیف', 'ارزش افزوده ردیف', 'جمع فاکتور', 'ارزش افزوده فاکتور', 'اضافه بر واریزی', 'توضیح']];
+  for (const v of res.invoices) {
+    if (!v.ok) { rows.push([v.dep.date, v.dep.bank, v.dep.amount, '', '', 0, '', '', '', '', '', '', '', '', '', '', v.warn.join('؛ ')]); continue; }
+    v.lines.forEach((l, i) => rows.push([v.dep.date, v.dep.bank, i ? '' : v.dep.amount, v.nums ? v.nums.sh : '', v.nums ? v.nums.doc : '', i ? '' : v.lines.length, l.k.name, l.k.code, l.qty, l.price, l.priceFrom,
+      Math.round(l.qty * l.price), Math.round(l.qty * l.price * ir.vat / 100), i ? '' : v.total, i ? '' : ironVat(v, ir), i ? '' : v.over, i ? '' : v.warn.join('؛ ')]));
+  }
+  const ws = XLSX.utils.aoa_to_sheet(rows); ws['!views'] = [{ RTL: true }]; const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'فاکتورها');
+  download(`${safe(P().prefix || P().name)}_فاکتورهای_واریزی.xlsx`, new Blob([XLSX.write(wb, { type: 'array', bookType: 'xlsx' })]));
+}
 function ironPriceTable(res) {
   // prices actually used, per day and item (from Navid; a day without a price uses the last earlier day)
   const m = new Map();
@@ -1759,7 +1775,7 @@ function ironSection(money) {
   const nx = p.sales.next;
   sec2.append(h('details', { class: 'sec', open: IRON.set || undefined, ontoggle: e => { IRON.set = e.target.open; } }, h('summary', {}, '⚙️ تنظیمات فاکتور'),
     h('div', { class: 'row' }, tf('اسم مشتری', 'custName', ''), tf('کد مشتری', 'custBid'), tf('کد حساب ارزش افزوده', 'vatBid'), tf('ارزش افزوده ٪', 'vat'), tf('شناسه واحد کیلوگرم', 'unitId'), tf('بابت', 'babat')),
-    h('div', { class: 'row' }, tf('حداکثر اضافه بر واریزی (تومان)', 'tolToman', '')),
+    h('div', { class: 'row' }, tf('حداکثر اضافه بر واریزی (تومان)', 'tolToman', ''), tf('هشدار اگر قیمت قدیمی‌تر از (روز)', 'staleDays')),
     h('p', { class: 'muted' }, 'تعداد قلم بر اساس مبلغ واریزی (تومان؛ هر خط «تا مبلغ=تعداد»، خط آخر با مبلغ 0 یعنی بیشتر):'),
     h('textarea', { rows: 5, onchange: e => { const t = []; for (const line of e.target.value.split('\n')) { const m = Core.digits(line).replace(/,/g, '').split('='); if (m.length === 2 && +m[1] > 0) t.push({ max: +m[0] || 0, n: +m[1] }); } if (t.length) { ir.tiers = t; save(); renderIron(); } } },
       ir.tiers.map(t => `${t.max || 0}=${t.n}`).join('\n')),
@@ -1787,7 +1803,9 @@ function ironSection(money) {
     doneN ? h('span', { class: 'muted' }, `${doneN} ساخته‌شده قبلی`) : null, skipN ? h('span', { class: 'muted' }, `${skipN} کنار گذاشته`) : null,
     h('button', { class: 'primary', disabled: !ready.length || undefined, onclick: async () => {
       if (p.sekanDb && await ensureBridge(true)) await refreshSekanNext();
-      const r2 = ironPlan(); ironZip(r2.invoices.filter(v => v.ok && v.nums), r2.end); } }, '⬇ دانلود همه (ZIP)')));
+      const r2 = ironPlan(); ironZip(r2.invoices.filter(v => v.ok && v.nums), r2.end); } }, '⬇ دانلود همه (ZIP)'),
+    h('button', { onclick: () => ironExcel(res, ir) }, '⬇ اکسل لیست فاکتورها'),
+    (() => { const n = res.invoices.filter(v => v.ok && ironStale(v, ir).length).length; return n ? h('span', { class: 'bad' }, `${n} فاکتور با قیمت قدیمی‌تر از ${ir.staleDays} روز`) : null; })()));
   sec2.append(ironPriceTable(res));
   const tb = h('tbody');
   for (const v of res.invoices) {
@@ -1795,9 +1813,9 @@ function ironSection(money) {
     tb.append(h('tr', { class: v.ok ? '' : 'rowbad' },
       h('td', {}, v.dep.date), h('td', {}, v.dep.bank), h('td', { class: 'n' }, money(v.dep.amount)),
       h('td', { style: 'min-width:260px' }, v.lines.map(l => `${l.k.name} ${fmtQ(l.qty)} کیلو × ${fmt(l.price)}`).join('، ')),
-      h('td', { class: 'n' }, v.lines.length), h('td', { class: 'n' }, v.ok ? money(v.lines.reduce((a, l) => a + Math.round(l.qty * l.price * ir.vat / 100), 0)) : ''),
+      h('td', { class: 'n' }, v.lines.length), h('td', { class: 'n' }, v.ok ? money(ironVat(v, ir)) : ''),
       h('td', { class: 'n' }, v.ok ? money(v.total) : ''), h('td', { class: 'n' }, v.ok ? money(v.over) : ''),
-      h('td', {}, v.warn.length ? h('small', { class: 'bad' }, v.warn.join('؛ ')) : h('small', { class: 'ok' }, '✓')),
+      h('td', {}, (() => { const st = ironStale(v, ir), w = v.warn.concat(st.length ? [`قیمت قدیمی: ${st.map(l => `${l.navid} از ${l.priceFrom}`).join('، ')}`] : []); return w.length ? h('small', { class: 'bad' }, w.join('؛ ')) : h('small', { class: 'ok' }, '✓'); })()),
       h('td', { style: 'white-space:nowrap' },
         h('button', { title: 'جزئیات', onclick: () => { IRON.open[id] = !open; renderIron(); } }, open ? '▴' : '▾'),
         h('button', { title: 'ترکیب دیگر اقلام', onclick: () => { ir.salt[id] = (ir.salt[id] || 0) + 1; save(); renderIron(); } }, '🎲'),
