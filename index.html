@@ -941,9 +941,9 @@ function renderHeader() {
   for (const n of dbs) {
     const p = DB.profiles['db:' + n], off = SEKAN_DBS && !SEKAN_DBS.includes(n);
     sel.append(h('option', { value: 'db:' + n, selected: DB.active === 'db:' + n },
-      (p ? (TYPE_IC[p.type || 'kafe'] || '') + ' ' : '＋ ') + n + (p && p.name && p.name !== n ? ` — ${p.name}` : '') + (off ? ' (روی این کامپیوتر نیست)' : '')));
+      (p ? (TYPE_IC[p.type || 'kafe'] || '') + ' ' : '＋ ') + n + '' + (off ? ' (روی این کامپیوتر نیست)' : '')));
   }
-  for (const [id, p] of Object.entries(DB.profiles)) if (!p.sekanDb) sel.append(h('option', { value: id, selected: id === DB.active }, `${p.name} (بدون دفتر)`));
+  for (const [id, p] of Object.entries(DB.profiles)) if (!p.sekanDb && (!SEKAN_DBS || id === DB.active)) sel.append(h('option', { value: id, selected: id === DB.active }, `${p.name} (بدون دفتر)`));
   syncState();
 }
 $('#profileSel').addEventListener('change', e => openBook(e.target.value));
@@ -994,16 +994,35 @@ async function pull(key) {
   else { SYNC = 'ok'; syncState(); }
 }
 function syncState() {
+  // one connection lamp: green = connected to Sekan and settings saved there; red = what is missing, click for the fix
   const el = $('#syncSt'); if (!el) return; const p = P();
-  const [t, c] = !p.sekanDb ? ['⚠ فقط در این مرورگر', 'bad'] : BRIDGE_V < 3 ? ['⚠ فقط در این مرورگر', 'bad'] : SYNC === 'wait' ? ['… در حال ذخیره', ''] : SYNC === 'err' ? ['⚠ ذخیره روی سکان نشد', 'bad'] : ['✔ ذخیره روی کامپیوتر سکان', 'good'];
-  el.textContent = t; el.className = 'sync ' + c;
-  el.title = !p.sekanDb ? 'این مجموعه به دفتر سکان وصل نیست' : BRIDGE_V < 3 ? (BRIDGE_V ? 'SekanBridge قدیمی است؛ نسخه جدید را نصب کن (تنظیمات)' : 'SekanBridge وصل نیست') : '';
+  const st = !BRIDGE_V ? 'off' : BRIDGE_V < 5 ? 'old' : !p.sekanDb ? 'nodb' : SYNC === 'err' ? 'err' : SYNC === 'wait' ? 'wait' : 'ok';
+  const T = { off: ['● وصل نیست', 'bad'], old: ['● پل قدیمی', 'bad'], nodb: ['● دفتر انتخاب نشده', 'bad'], err: ['● ذخیره نشد', 'bad'], wait: ['● در حال ذخیره…', ''], ok: ['● وصل به سکان', 'good'] }[st];
+  el.textContent = T[0]; el.className = 'sync ' + T[1]; el.style.cursor = 'pointer'; el.title = 'وضعیت اتصال';
+  el.onclick = () => connDlg(st);
+}
+function connDlg(st) {
+  const zip = h('a', { class: 'btn primary', style: 'color:#fff;text-decoration:none', href: 'SekanBridge.zip', download: 'SekanBridge.zip' }, '⬇ دانلود SekanBridge');
+  const steps = h('ol', {}, h('li', {}, 'فایل را دانلود کن و از حالت فشرده دربیاور.'), h('li', {}, 'روی install.bat دوبار بزن. فقط یک بار رمز ادمین SQL سکان (مثلاً sa) را می‌پرسد؛ ذخیره نمی‌شود.'), h('li', {}, 'این صفحه را رفرش کن.'));
+  const M = {
+    off: ['SekanBridge روی این کامپیوتر وصل نیست', 'اگر قبلاً نصبش کرده‌ای، «دوباره امتحان کن» را بزن. اگر نه، یک بار نصبش کن:', true],
+    old: ['SekanBridge این کامپیوتر قدیمی است', 'نسخه جدید را یک بار نصب کن تا دفترهای جدید سکان هم خودکار دیده شوند:', true],
+    nodb: ['دفتر سکان انتخاب نشده', 'از لیست بالای صفحه دفتر سکان را انتخاب کن.', false],
+    err: ['تنظیمات روی کامپیوتر سکان ذخیره نشد', '«دوباره امتحان کن» را بزن. اگر درست نشد، SekanBridge را دوباره نصب کن:', true],
+    wait: ['در حال ذخیره', 'چند لحظه صبر کن.', false],
+    ok: ['وصل به سکان', `دفتر «${P().sekanDb}» روی ${(SEKAN_PC || 'این کامپیوتر')}. تنظیمات خودکار روی کامپیوتر سکان ذخیره می‌شود.`, false] }[st];
+  const dlg = h('div', { class: 'overlay', onclick: e => { if (e.target === dlg) dlg.remove(); } }, h('div', { class: 'mbox' },
+    h('div', { class: 'mhead' }, h('b', {}, M[0]), h('button', { class: 'x', onclick: () => dlg.remove() }, '✕')),
+    h('div', { class: 'mbody' }, h('p', {}, M[1]), M[2] ? steps : null,
+      h('div', { class: 'row' }, M[2] ? zip : null,
+        st !== 'ok' && st !== 'nodb' ? h('button', { onclick: async () => { dlg.remove(); const d = await ensureBridge(); if (d) bootBridge(); } }, '🔄 دوباره امتحان کن') : null))));
+  document.body.append(dlg);
 }
 async function bootBridge() {
   let d = await pingBridge();
   if (!d) d = await ensureBridge(true);
   if (!d) return syncState();
-  SEKAN_DBS = d.dbs; BRIDGE_V = +d.version || 0;
+  SEKAN_DBS = d.dbs; BRIDGE_V = +d.version || 0; SEKAN_PC = d.pc || '';
   // books saved on the Sekan computer but not in this browser yet (new browser / other computer)
   let added = 0;
   for (const n of SEKAN_DBS) if (!DB.profiles['db:' + n]) { const r = await getCfg(n); if (r && r.data) { DB.profiles['db:' + n] = normProfile(Object.assign(r.data, { sekanDb: n })); added++; } }
@@ -1190,12 +1209,10 @@ function renderSettings() {
   };
   root.append(sec('عمومی',
     h('div', { class: 'row' },
-      field('اسم نمایشی', () => p.name, v => { p.name = v || p.name; }, { after: renderHeader }),
-      field('پیشوند نام فایل', () => p.prefix, v => { p.prefix = v; }),
       h('label', { class: 'fld' }, h('span', {}, 'نوع کار'), h('select', { onchange: e => { p.type = e.target.value; save(); applyType(); renderAll(); } },
         ...Object.entries(PTYPES).map(([k, t]) => h('option', { value: k, selected: (p.type || 'kafe') === k }, t.label))))),
+    h('details', {}, h('summary', { class: 'muted' }, 'پیشرفته'), h('div', { class: 'row' }, field('پیشوند نام فایل‌ها', () => p.prefix, v => { p.prefix = v; }, { ph: p.sekanDb || '' }))),
     p.sekanDb ? null : bookPick(),
-    p.sekanDb && BRIDGE_V && BRIDGE_V < 3 ? h('div', { class: 'row warnrow' }, h('span', {}, 'SekanBridge این کامپیوتر قدیمی است و تنظیمات فقط در مرورگر می‌ماند. نسخه جدید را بگیر، از حالت فشرده دربیاور و install.bat را اجرا کن:'), h('a', { class: 'btn', href: 'SekanBridge.zip', download: 'SekanBridge.zip' }, '⬇ SekanBridge جدید')) : null,
     h('div', { class: 'row' },
       h('button', { class: 'primary', onclick: () => syncSekan() }, '🔌 دریافت از سکان'),
       h('span', { class: 'muted' }, p.sekanAt ? `آخرین دریافت: ${new Date(p.sekanAt).toLocaleString('fa-IR')}` + (p.sekanNext ? ` · شماره بعدی در سکان: سند مبنا ${p.sekanNext.mabna}، ساخت ${p.sekanNext.build}، مصرف ${p.sekanNext.use}` : '') : '')),
@@ -1304,7 +1321,7 @@ async function syncSekan() {
   toast(`از سکان: ${p.kala.length} کالا، ${p.persons.length} شخص، ${neg} کالای منفی`);
 }
 
-let SEKAN_DBS = null;
+let SEKAN_DBS = null, SEKAN_PC = '';
 async function pingBridge() {
   try { const r = await fetch('http://localhost:8765/ping', { cache: 'no-store' }); const d = await r.json(); return d.ok ? d : null; } catch (e) { return null; }
 }
