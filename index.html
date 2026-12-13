@@ -996,7 +996,7 @@ async function pull(key) {
 function syncState() {
   // one connection lamp: green = connected to Sekan and settings saved there; red = what is missing, click for the fix
   const el = $('#syncSt'); if (!el) return; const p = P();
-  const st = !BRIDGE_V ? 'off' : BRIDGE_V < 5 ? 'old' : !p.sekanDb ? 'nodb' : SYNC === 'err' ? 'err' : SYNC === 'wait' ? 'wait' : 'ok';
+  const st = !BRIDGE_V ? 'off' : BRIDGE_V < 3 ? 'old' : !p.sekanDb ? 'nodb' : SYNC === 'err' ? 'err' : SYNC === 'wait' ? 'wait' : 'ok';
   const T = { off: ['● وصل نیست', 'bad'], old: ['● پل قدیمی', 'bad'], nodb: ['● دفتر انتخاب نشده', 'bad'], err: ['● ذخیره نشد', 'bad'], wait: ['● در حال ذخیره…', ''], ok: ['● وصل به سکان', 'good'] }[st];
   el.textContent = T[0]; el.className = 'sync ' + T[1]; el.style.cursor = 'pointer'; el.title = 'وضعیت اتصال';
   el.onclick = () => connDlg(st);
@@ -1006,7 +1006,7 @@ function connDlg(st) {
   const steps = h('ol', {}, h('li', {}, 'فایل را دانلود کن و از حالت فشرده دربیاور.'), h('li', {}, 'روی install.bat دوبار بزن. فقط یک بار رمز ادمین SQL سکان (مثلاً sa) را می‌پرسد؛ ذخیره نمی‌شود.'), h('li', {}, 'این صفحه را رفرش کن.'));
   const M = {
     off: ['SekanBridge روی این کامپیوتر وصل نیست', 'اگر قبلاً نصبش کرده‌ای، «دوباره امتحان کن» را بزن. اگر نه، یک بار نصبش کن:', true],
-    old: ['SekanBridge این کامپیوتر قدیمی است', `نسخه‌ای که الان جواب می‌دهد ${BRIDGE_V} است و نسخه ۵ لازم است. نسخه جدید را یک بار نصب کن. اگر بعد از نصب باز همین بود، یعنی نسخه قدیمی هنوز روشن مانده: کامپیوتر را یک بار ری‌استارت کن و install.bat را دوباره بزن.`, true],
+    old: ['SekanBridge این کامپیوتر قدیمی است', `نسخه‌ای که الان جواب می‌دهد ${BRIDGE_V} است و حداقل نسخه ۳ لازم است. نسخه جدید را یک بار نصب کن. اگر بعد از نصب باز همین بود، یعنی نسخه قدیمی هنوز روشن مانده: کامپیوتر را یک بار ری‌استارت کن و install.bat را دوباره بزن.`, true],
     nodb: ['دفتر سکان انتخاب نشده', 'از لیست بالای صفحه دفتر سکان را انتخاب کن.', false],
     err: ['تنظیمات روی کامپیوتر سکان ذخیره نشد', '«دوباره امتحان کن» را بزن. اگر درست نشد، SekanBridge را دوباره نصب کن:', true],
     wait: ['در حال ذخیره', 'چند لحظه صبر کن.', false],
@@ -1297,7 +1297,7 @@ function applyType() {
   $$('.tab').forEach(x => x.classList.toggle('on', x === cur));
   $$('.page').forEach(pg => pg.hidden = pg.id !== cur.dataset.page);
 }
-function renderAll() { applyType(); P()._kByCode = null; renderHeader(); renderSales(); renderProd(); renderSettings(); if (typeof renderBank === 'function') renderBank(); }
+function renderAll() { applyType(); P()._kByCode = null; renderHeader(); renderSales(); renderProd(); renderSettings(); if (typeof renderBank === 'function') renderBank(); if (typeof renderIron === 'function') renderIron(); }
 function renderBankAll() { renderBank(); }
 
 // ---- direct link to Sekan via local SekanBridge (read-only) ----
