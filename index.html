@@ -608,7 +608,7 @@ const Core = (() => {
     for (const [t, v] of [['id', nums.buildId], ['Bid', k.code], ['Tedad', nstr(qty)], ['VahedName', k.unit1], ['VahedNameLatin', latin(k.unit1)], ['FrasiName', k.name]]) b = setv(b, t, v);
     out.push(b);
     res.items.forEach((it, i) => {
-      const q = perUnit ? it.qty : it.qty * qty, ik = it.k;
+      const q = perUnit ? it.qty : +(it.qty * qty).toFixed(3), ik = it.k;
       let u = TPL.B_USE;
       const t2 = ik.unit2 && ik.ratio ? nstr(q / ik.ratio) : '0';
       for (const [t, v] of [['id', nums.useId + i], ['Bid', ik.code], ['Tedad', nstr(q)], ['Tedad2', t2], ['FrasiName', ik.name], ['vahedName', ik.unit1], ['VahednameLatin', latin(ik.unit1)]]) u = setv(u, t, v);
@@ -1457,12 +1457,15 @@ function prodNext() {
   const s = P().sekanNext || {}, mx = (a, ...b) => Math.max(a, ...b.map(x => +x || 0));
   return { doc: mx(g('doc'), s.mabna, (+s.lastTolid || 0) + 1), build: mx(g('build'), s.build), use: mx(g('use'), s.use) };
 }
+// semi-finished are made by the whole recipe (پاتیل), never a fraction of it
+function semiWhole(g, y) { const n = Math.max(1, Math.ceil(+(g / y).toFixed(6))); return +(n * y).toFixed(3); }
 function computeProd() {
   const base = prodNext(); let i = 0, u = base ? base.use : 0;
   const out = PROD.list.map(it => {
     const date = it.date || PROD.date;
     const rec = Core.pickRecipe(P().prod.recipes, it.name, date);
     const res = rec ? Core.resolveRecipe(P(), rec) : { ok: false, perr: 'فرمول پیدا نشد', items: [] };
+    if (res.semi && res.semi.yield > 0) it.qty = semiWhole(it.qty, res.semi.yield); // semi-finished: always whole batches
     const o = { it, date, res, ok: res.ok && it.qty > 0 };
     if (o.ok && base) { o.nums = { doc: base.doc + i, buildId: base.build + i, useId: u }; i++; u += res.items.length; }
     return o;
@@ -1518,7 +1521,7 @@ function prodCard(o) {
         const c = codeOf(e.target.value); if (!c) return; P().prod.itemMap[Core.norm(x.name)] = c; save(); toast('ذخیره شد؛ در همه فرمول‌ها اعمال می‌شود'); renderProd(); } }))
         : h('span', {}, x.k.name, ' ', h('small', { class: 'muted' }, x.k.code))),
       h('td', { class: 'n' }, fmtQ(x.qty)),
-      h('td', { class: 'n' }, h('b', {}, fmtQ(+(x.qty * it.qty).toFixed(6)))),
+      h('td', { class: 'n' }, h('b', {}, fmtQ(+(x.qty * it.qty).toFixed(res.semi ? 2 : 6)))),
       h('td', {}, x.uwarn ? h('span', { class: 'uw', title: x.uwarn }, '⚠ ' + x.k.unit1) : x.conv ? h('span', { class: 'ok', title: x.conv }, x.k.unit1 + ' ✓') : (x.k ? x.k.unit1 : x.unit))));
   }
   const head = h('div', { class: 'chead' },
@@ -1527,7 +1530,9 @@ function prodCard(o) {
         const c = codeOf(e.target.value); if (!c) return; P().prod.prodMap[Core.norm(it.name)] = c; save(); renderProd(); } })),
       res.product ? h('small', { class: 'muted' }, ` (${res.product.code})`) : null,
       res.rec && res.rec.date ? h('small', { class: 'muted' }, `  فرمول از ${res.rec.date}`) : null, res.semi ? h('span', { class: 'tag' }, 'نیمه‌آماده') : null),
-    h('label', {}, res.semi ? 'گرم ' : 'تعداد ', h('input', { class: 'date pqty', value: it.qty, onchange: e => { const v = Core.num(e.target.value); if (!(v > 0)) { toast('تعداد نامعتبر', 1); e.target.value = it.qty; return; } it.qty = v; renderProd(); } })),
+    res.semi && res.semi.yield > 0
+      ? h('label', {}, 'پاتیل ', h('input', { class: 'date pqty', value: Math.round(it.qty / res.semi.yield), onchange: e => { const v = Core.num(e.target.value); if (!(v > 0)) { toast('تعداد نامعتبر', 1); e.target.value = Math.round(it.qty / res.semi.yield); return; } it.qty = semiWhole(Math.ceil(v) * res.semi.yield, res.semi.yield); renderProd(); } }), h('small', { class: 'muted' }, ` = ${fmtQ(it.qty)} گرم`))
+      : h('label', {}, 'تعداد ', h('input', { class: 'date pqty', value: it.qty, onchange: e => { const v = Core.num(e.target.value); if (!(v > 0)) { toast('تعداد نامعتبر', 1); e.target.value = it.qty; return; } it.qty = v; renderProd(); } })),
     h('label', {}, 'تاریخ ', h('input', { class: 'date', value: o.date, onchange: e => { const v = e.target.value.trim(); if (v && !Core.parseJ(v)) { toast('تاریخ نامعتبر', 1); e.target.value = o.date; return; } it.date = v ? Core.jStr(Core.parseJ(v).j) : ''; renderProd(); } })),
     h('button', { class: 'x', title: 'حذف از لیست', onclick: () => { PROD.list.splice(PROD.list.indexOf(it), 1); renderProd(); } }, '✕'));
   const foot = h('div', { class: 'cfoot' },
@@ -1640,7 +1645,7 @@ function semiCard(items) {
     h('table', { class: 'lst' }, h('thead', {}, h('tr', {}, h('th', {}, 'نیمه‌آماده'), h('th', {}, 'مصرف امروز'), h('th', {}, 'بازده هر پاتیل'), h('th', {}, ''))),
       h('tbody', {}, ...[...need].map(([n, q]) => { const s = semis.get(n); const inList = PROD.list.find(x => Core.norm(x.name) === n);
         return h('tr', {}, h('td', {}, s.rec.name), h('td', {}, h('b', {}, fmtQ(+q.toFixed(1))), ' گرم'), h('td', {}, fmtQ(s.yield), ' گرم'),
-          h('td', {}, inList ? h('small', { class: 'ok' }, '✓ در لیست') : h('button', { onclick: () => { PROD.list.unshift({ name: s.rec.name, qty: Math.round(q), date: '' }); renderProd(); } }, '+ تولید')));
+          h('td', {}, inList ? h('small', { class: 'ok' }, '✓ در لیست') : h('button', { onclick: () => { PROD.list.unshift({ name: s.rec.name, qty: s.yield > 0 ? semiWhole(q, s.yield) : Math.round(q), date: '' }); renderProd(); } }, s.yield > 0 ? `+ تولید ${Math.ceil(+(q / s.yield).toFixed(6))} پاتیل` : '+ تولید')));
       }))),
     h('small', { class: 'muted' }, 'اگر این‌ها را جدا و دسته‌ای می‌سازی، تولیدشان نکن؛ فقط از موجودی‌شان کم می‌شود.'));
 }
