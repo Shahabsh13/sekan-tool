@@ -978,12 +978,23 @@ async function getCfg(db, v) {
   try { const r = await fetch(`${BR}/config?db=${encodeURIComponent(db)}${v ? '&v=' + v : ''}`, { cache: 'no-store' }); const d = await r.json(); return d.ok ? d : null; } catch (e) { return null; }
 }
 function queuePush() { clearTimeout(PUSH_T); const p = P(); if (!p || !p.sekanDb || BRIDGE_V < 3) return syncState(); SYNC = 'wait'; syncState(); PUSH_T = setTimeout(push, 1500); }
-async function push() {
+let SYNC_ERR = '';
+async function push(again) {
   const key = DB.active, p = DB.profiles[key]; if (!p || !p.sekanDb || BRIDGE_V < 3) return;
-  try { const r = await fetch(`${BR}/config?db=${encodeURIComponent(p.sekanDb)}`, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: dbJson(p) }); SYNC = (await r.json()).ok ? 'ok' : 'err'; }
-  catch (e) { SYNC = 'err'; }
+  let ok = false;
+  try { const r = await fetch(`${BR}/config?db=${encodeURIComponent(p.sekanDb)}`, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: dbJson(p) }); const d = await r.json(); ok = !!d.ok; SYNC_ERR = ok ? '' : (d.error || ''); }
+  catch (e) { SYNC_ERR = 'پل جواب نداد'; }
+  // bridge closes itself after idle time: start it again and retry once
+  if (!ok && !again) { const d = await ensureBridge(true); if (d) return push(true); }
+  SYNC = ok ? 'ok' : 'err';
   syncState();
 }
+// keep the bridge awake while this page is open, and retry a failed save
+setInterval(async () => {
+  if (document.hidden || BRIDGE_V < 3) return;
+  if (SYNC === 'err') return push();
+  await pingBridge();
+}, 120000);
 async function pull(key) {
   const p = DB.profiles[key]; if (!p || !p.sekanDb) return;
   const r = await getCfg(p.sekanDb); if (!r) return syncState();
@@ -1008,14 +1019,14 @@ function connDlg(st) {
     off: ['SekanBridge روی این کامپیوتر وصل نیست', 'اگر قبلاً نصبش کرده‌ای، «دوباره امتحان کن» را بزن. اگر نه، یک بار نصبش کن:', true],
     old: ['SekanBridge این کامپیوتر قدیمی است', `نسخه‌ای که الان جواب می‌دهد ${BRIDGE_V} است و حداقل نسخه ۳ لازم است. نسخه جدید را یک بار نصب کن. اگر بعد از نصب باز همین بود، یعنی نسخه قدیمی هنوز روشن مانده: کامپیوتر را یک بار ری‌استارت کن و install.bat را دوباره بزن.`, true],
     nodb: ['دفتر سکان انتخاب نشده', 'از لیست بالای صفحه دفتر سکان را انتخاب کن.', false],
-    err: ['تنظیمات روی کامپیوتر سکان ذخیره نشد', '«دوباره امتحان کن» را بزن. اگر درست نشد، SekanBridge را دوباره نصب کن:', true],
+    err: ['تنظیمات روی کامپیوتر سکان ذخیره نشد', `${SYNC_ERR ? 'خطا: ' + SYNC_ERR + '. ' : ''}تنظیمات توی همین مرورگر ذخیره شده و چیزی گم نشده. «دوباره امتحان کن» را بزن؛ هر ۲ دقیقه هم خودش دوباره امتحان می‌کند. اگر درست نشد، SekanBridge را دوباره نصب کن:`, true],
     wait: ['در حال ذخیره', 'چند لحظه صبر کن.', false],
     ok: ['وصل به سکان', `دفتر «${P().sekanDb}» روی ${(SEKAN_PC || 'این کامپیوتر')}. تنظیمات خودکار روی کامپیوتر سکان ذخیره می‌شود.`, false] }[st];
   const dlg = h('div', { class: 'overlay', onclick: e => { if (e.target === dlg) dlg.remove(); } }, h('div', { class: 'mbox' },
     h('div', { class: 'mhead' }, h('b', {}, M[0]), h('button', { class: 'x', onclick: () => dlg.remove() }, '✕')),
     h('div', { class: 'mbody' }, h('p', {}, M[1]), M[2] ? steps : null,
       h('div', { class: 'row' }, M[2] ? zip : null,
-        st !== 'ok' && st !== 'nodb' ? h('button', { onclick: async () => { dlg.remove(); const d = await ensureBridge(); if (d) bootBridge(); } }, '🔄 دوباره امتحان کن') : null))));
+        st !== 'ok' && st !== 'nodb' ? h('button', { onclick: async () => { dlg.remove(); const d = await ensureBridge(); if (d) { await bootBridge(); if (SYNC === 'err') push(); } } }, '🔄 دوباره امتحان کن') : null))));
   document.body.append(dlg);
 }
 async function bootBridge() {
