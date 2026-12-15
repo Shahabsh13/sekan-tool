@@ -508,10 +508,10 @@ const Core = (() => {
           const mc = S.itemMap && S.itemMap[a.posN];
           if (mc) { k = kByCode.get(+mc); if (!k) L.err = 'کد ' + mc + ' در لیست کالا نیست'; }
           else { const hits = kByName.get(a.posN) || []; if (hits.length === 1) k = hits[0]; else L.err = hits.length ? 'چند کالا با این اسم' : 'کالا در سکان پیدا نشد'; }
-          if (k) Object.assign(L, { code: k.code, name: k.name, qty: a.qty, fi: a.price, disc: a.disc, unit1: k.unit1 });
+          if (k) Object.assign(L, { code: k.code, name: k.name, qty: a.qty, fi: a.price, disc: a.disc, unit1: k.unit1, uid1: k.uid1 });
         }
         if (!L.err) {
-          const uid = (S.units || {})[norm(L.unit1)];
+          const uid = L.uid1 || (S.units || {})[norm(L.unit1)];
           if (uid === undefined) L.err = `شناسه واحد «${L.unit1}» در تنظیمات تعریف نشده`;
           else L.unitid = uid;
         }
@@ -897,7 +897,7 @@ function newProfile(name) {
   return { name, prefix: name, kala: [], persons: [],
     sales: { walkinName: 'مشتری بدون اشتراک', walkinBid: '', cashBid: '', babat: '',
       next: { doc: '', sh: '', havale: '', mabna: '', aghlamid: '' },
-      units: { 'عدد': 31, 'گرم': 3 }, itemMap: {}, custMap: {}, weights: [] },
+      units: { 'کیلوگرم': 1, 'سی سی': 2, 'گرم': 3, 'ورق': 4, 'بسته': 5, 'اسلایس': 6, 'کارتن': 7, 'عدد': 31 }, itemMap: {}, custMap: {}, weights: [] },
     prod: newProd() };
 }
 function newProd() { return { recipes: [], itemMap: {}, prodMap: {}, yields: {}, salesMap: {}, next: { doc: '', build: '', use: '' }, perUnit: true }; }
@@ -911,7 +911,7 @@ if (!DB.v2) {
 }
 if (!Object.keys(DB.profiles).length) { DB.profiles = { p1: Object.assign(newProfile('بدون دفتر'), { placeholder: true }) }; DB.active = 'p1'; }
 if (!DB.profiles[DB.active]) DB.active = Object.keys(DB.profiles)[0];
-const normProfile = d => { const p = Object.assign(newProfile(d.name || d.sekanDb || 'بدون نام'), d); p.prod = Object.assign(newProd(), d.prod || {}); return p; };
+const normProfile = d => { const p = Object.assign(newProfile(d.name || d.sekanDb || 'بدون نام'), d); p.prod = Object.assign(newProd(), d.prod || {}); if (p.sales) p.sales.units = Object.assign({}, newProfile('').sales.units, p.sales.units || {}); return p; };
 for (const k of Object.keys(DB.profiles)) DB.profiles[k] = normProfile(DB.profiles[k]);
 const dbJson = o => JSON.stringify(o, (k, v) => k.startsWith('_') ? undefined : v);
 const saveLocal = () => localStorage.setItem(KEY, dbJson(DB));
@@ -1323,7 +1323,8 @@ async function syncSekan() {
   } catch (e) { return toast('دریافت از سکان ناموفق بود', 1); }
   if (!d || !d.ok) return toast('خطای سکان: ' + ((d && d.error) || '؟'), 1);
   const fix = s => String(s ?? '').trim();
-  p.kala = d.kala.map(k => ({ code: +k.code, name: fix(k.name), desc: fix(k.desc), unit1: fix(k.unit1) || 'عدد', unit2: fix(k.unit2), ratio: +k.ratio || 0, sell: +k.sell || 0 }));
+  p.kala = d.kala.map(k => ({ code: +k.code, name: fix(k.name), desc: fix(k.desc), unit1: fix(k.unit1) || 'عدد', unit2: fix(k.unit2), ratio: +k.ratio || 0, sell: +k.sell || 0, uid1: +k.uid1 || 0, uid2: +k.uid2 || 0 }));
+  if (d.units) { p.sales.units = p.sales.units || {}; for (const u of d.units) if (fix(u.name)) p.sales.units[Core.norm(fix(u.name))] = +u.id; }
   p.persons = d.persons.map(x => ({ code: +x.code, name: fix(x.name), group: fix(x.group) }));
   p.stock = {}; for (const s of d.stock) p.stock[+s.code] = +s.qty;
   p.sekanNext = d.next; p.sekanAt = Date.now();
