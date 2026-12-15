@@ -1361,7 +1361,7 @@ function renderModal() {
   document.body.append(m); m.querySelector('.mbody').scrollTop = st;
 }
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && MODAL) closeModal(); });
-const listsChanged = () => { const p = P(); p._kByCode = null; $('#dlKala')._ver = null; $('#dlPers')._ver = null; save(); };
+const listsChanged = () => { const p = P(); p._kByCode = null; p.kala._ac = null; p.persons._ac = null; $('#dlKala')._ver = null; $('#dlPers')._ver = null; save(); };
 
 // generic searchable table; tbl is re-rendered on search without losing focus
 function searchTable(state, cols, rowsFn, limit = 300) {
@@ -1474,6 +1474,53 @@ function recipeEditor(p, rec) {
       h('button', { class: 'primary', onclick: () => { const c = codeOf(kI.value), q = Core.num(qI.value); const k = p.kala.find(x => x.code === c); if (!k || !(q > 0)) return toast('کالا و مقدار را درست وارد کن', 1);
         rec.items.push({ name: k.name, unit: k.unit1, qty: q, code: c }); save(); renderModal(); setTimeout(() => { const el = $('#modal .addrow .pick'); if (el) el.focus(); }, 30); } }, 'افزودن')));
 }
+
+// ---- smart search for Sekan items/persons (replaces the browser's datalist, which misses ي/ی and ك/ک) ----
+(function () {
+  const sq = s => Core.norm(String(s || '')).replace(/[آأإ]/g, 'ا').replace(/[ۀة]/g, 'ه').replace(/ؤ/g, 'و').replace(/[ـًٌٍَُِّْ]/g, '').toLowerCase();
+  const idx = list => { if (list._ac) return list._ac; return (list._ac = list.map(x => { const n = sq(x.name); return { x, n, ns: n.replace(/\s/g, ''), all: sq(`${x.code} ${x.name} ${x.desc || ''}`) }; })); };
+  function search(list, q) {
+    q = sq(q).replace(/^\d+\s*-\s*/, m => m.replace('-', '')); const toks = q.split(' ').filter(Boolean); if (!toks.length) return [];
+    const out = [];
+    for (const e of idx(list)) {
+      if (!toks.every(t => e.all.includes(t) || e.ns.includes(t))) continue;
+      const t0 = toks[0]; const sc = String(e.x.code) === q ? 0 : e.n.startsWith(t0) ? 1 : (' ' + e.n).includes(' ' + t0) ? 2 : 3;
+      out.push([sc, e.n.length, e.x]);
+    }
+    return out.sort((a, b) => a[0] - b[0] || a[1] - b[1]).slice(0, 40).map(r => r[2]);
+  }
+  let box = null, cur = null, items = [], sel = -1;
+  const close = () => { if (box) box.remove(); box = null; items = []; sel = -1; };
+  function show(inp) {
+    const list = inp.dataset.ac === 'dlPers' ? P().persons : P().kala;
+    items = search(list, inp.value); sel = items.length ? 0 : -1; if (box) box.remove();
+    if (!inp.value.trim()) { box = null; return; }
+    const r = inp.getBoundingClientRect();
+    box = h('div', { style: `position:fixed;z-index:9999;top:${r.bottom + 2}px;left:${r.left}px;min-width:${Math.max(r.width, 260)}px;max-height:300px;overflow:auto;background:#fff;color:#222;border:1px solid #bbb;border-radius:8px;box-shadow:0 6px 18px rgba(0,0,0,.18);direction:rtl;font-size:14px` },
+      items.length ? items.map((x, i) => h('div', { 'data-i': i, style: 'padding:6px 10px;cursor:pointer;border-bottom:1px solid #eee' + (i === sel ? ';background:#e8f0fe' : ''), onmousedown: ev => { ev.preventDefault(); pick(inp, x); } },
+        h('b', {}, String(x.code)), ' - ', x.name, x.unit1 ? h('small', { style: 'color:#888' }, ' · ' + x.unit1) : null))
+        : h('div', { style: 'padding:8px 10px;color:#999' }, 'چیزی پیدا نشد'));
+    document.body.append(box);
+  }
+  function pick(inp, x) { inp.value = `${x.code} - ${x.name}`; close(); inp.dispatchEvent(new Event('change', { bubbles: true })); }
+  function hl() { if (!box) return; [...box.children].forEach((c, i) => { c.style.background = i === sel ? '#e8f0fe' : ''; if (i === sel) c.scrollIntoView({ block: 'nearest' }); }); }
+  document.addEventListener('focusin', e => {
+    const inp = e.target; if (!(inp instanceof HTMLInputElement)) return;
+    const l = inp.getAttribute('list'); if (l === 'dlKala' || l === 'dlPers') { inp.dataset.ac = l; inp.removeAttribute('list'); inp.autocomplete = 'off'; }
+    if (inp.dataset.ac) { cur = inp; if (inp.value.trim() && !/^\s*\d+\s*-/.test(inp.value)) show(inp); }
+  });
+  document.addEventListener('input', e => { if (e.target.dataset && e.target.dataset.ac) { cur = e.target; show(e.target); } });
+  document.addEventListener('keydown', e => {
+    if (!box || e.target !== cur) return;
+    if (e.key === 'ArrowDown') { sel = Math.min(items.length - 1, sel + 1); hl(); e.preventDefault(); }
+    else if (e.key === 'ArrowUp') { sel = Math.max(0, sel - 1); hl(); e.preventDefault(); }
+    else if (e.key === 'Enter' && sel >= 0) { e.preventDefault(); pick(cur, items[sel]); }
+    else if (e.key === 'Escape') close();
+  });
+  document.addEventListener('focusout', e => { if (e.target === cur) setTimeout(close, 150); });
+  window.addEventListener('scroll', () => close(), true);
+  window.AC_search = search;
+})();
 </script>
 <script>// ================= PRODUCTION =================
 const PROD = { date: Core.todayJ(), list: [], q: '', open: null };
