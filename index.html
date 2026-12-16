@@ -931,8 +931,7 @@ const Morgh = (() => {
       if (!set.has(N(r.cust)) || (from && r.date < from) || (to && r.date > to)) continue;
       const k = r.inv + '|' + r.date + '|' + N(r.cust);
       const v = m.get(k) || m.set(k, { key: k, inv: r.inv, date: r.date, cust: N(r.cust), lines: [] }).get(k);
-      const l = v.lines.find(x => N(x.item) === N(r.item) && x.unit === r.unit);
-      if (l) { l.qty += r.qty; l.amt += r.amt; } else v.lines.push({ item: r.item, unit: r.unit, qty: r.qty, amt: r.amt });
+      v.lines.push({ item: r.item, unit: r.unit, qty: r.qty, amt: r.amt }); // one Sekan line per Navid line, no merging
     }
     for (const v of m.values()) for (const l of v.lines) {
       l.qty = Math.round(l.qty * 1000) / 1000;
