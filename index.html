@@ -2391,14 +2391,14 @@ function newBank() {
 const B = () => { const p = P(); if (!p.bank) p.bank = newBank(); else { const d = newBank(); for (const k in d) if (!(k in p.bank)) p.bank[k] = d[k]; } if (!p.bank.rules || Array.isArray(p.bank.rules)) p.bank.rules = JSON.parse(JSON.stringify(Stmt.DEF_RULES)); return p.bank; };
 const CAT_COL = { sale: '#1b8a4b', company: '#1b5e8a', shaparak: '#8a6d1b', loan: '#7a3db8', personal: '#b8443d', fee: '#888', out: '#555', review: '#d07a00' };
 function morghOwnFix() { // family accounts are always personal in morgh (overrides learned people / manual sale)
-  const b = B(); if (P().type !== 'morgh' || b.morghOwn) return;
+  const b = B(); if (P().type !== 'morgh' || b.morghOwn >= 2) return;
   const own = Stmt.MORGH_OWN.map(Core.norm), hit = t => own.some(w => (t.who || '').includes(w) || (t.desc || '').includes(w));
   b.rules.personal = [...new Set([...(b.rules.personal || []), ...Stmt.MORGH_OWN])];
   for (const k of Object.keys(b.people)) if (own.some(w => k.includes(w))) delete b.people[k];
   for (const t of b.tx) if (t.manual && hit(t)) delete t.manual;
-  b.morghOwn = 1; reclass(); save();
+  b.morghOwn = 2; reclass(); save();
 }
-function reclass() { const b = B(); for (const t of b.tx) t.cat = Stmt.classify(t, b.rules, b.people, b.owner); }
+function reclass() { const b = B(), own = P().type === 'morgh' ? '' : b.owner; for (const t of b.tx) t.cat = Stmt.classify(t, b.rules, b.people, own); } // morgh: same surname is not personal (e.g. رضا یزدانی is a customer); family accounts are listed in MORGH_OWN
 function addTx(list) {
   const b = B(), have = new Set(b.tx.map(t => t.id)); let n = 0;
   for (const t of list) { if (have.has(t.id)) continue; have.add(t.id); b.tx.push(t); n++; }
