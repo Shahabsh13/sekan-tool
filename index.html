@@ -650,8 +650,9 @@ const Stmt = (() => {
     company: ['شرکت', 'تعاونی', 'بازرگانی', 'صنایع']
   };
   // morgh: customers pay by mobile bank/ATM too, so those are not personal; کالابرگ behaves like شاپرک
+  const MORGH_OWN = ['محمد یزدانی', 'حسین یزدانی', 'هوشنگ یزدانی', 'هوشنگ-یزدانی', 'یزدانی-هوشنگ', 'یزدانی محمد', 'یزدانی حسین', 'یزدانی هوشنگ']; // family accounts (user 2026-12-17)
   const MORGH_RULES = { shaparak: ['شاپرک', 'تجمیعی', 'کالابرگ', 'خدمات فناوری اطلاعات'], loan: ['وام', 'تسهیلات', 'قسط', 'اعطای', 'سود سپرده', 'واریز سود'],
-    personal: ['بدهی', 'سپرده مدت'], review: [], company: ['شرکت', 'تعاونی', 'بازرگانی', 'صنایع', 'ماکان', 'کیان تجارت', 'شایستگان'] };
+    personal: ['بدهی', 'سپرده مدت', ...MORGH_OWN], review: [], company: ['شرکت', 'تعاونی', 'بازرگانی', 'صنایع', 'ماکان', 'کیان تجارت', 'شایستگان'] };
   const IBAN_BANK = { '012': 'ملت', '016': 'کشاورزی', '019': 'صادرات', '017': 'ملی', '018': 'تجارت', '015': 'سپه', '056': 'سامان', '057': 'پاسارگاد', '061': 'شهر', '013': 'رفاه', '014': 'مسکن', '070': 'رسالت', '060': 'مهر' };
   const BANKS = ['ملت', 'صادرات', 'کشاورزی', 'ملی', 'سپه', 'تجارت', 'رفاه', 'سامان', 'پاسارگاد', 'مسکن', 'رسالت', 'مهر', 'شهر', 'سپهر'];
 
@@ -731,7 +732,7 @@ const Stmt = (() => {
     const w = has('review'); if (w) { t.why = w; return 'review'; }
     t.why = ''; return 'sale';
   }
-  return { parse, classify, CATS, DEF_RULES, MORGH_RULES };
+  return { parse, classify, CATS, DEF_RULES, MORGH_RULES, MORGH_OWN };
 })();
 if (typeof module !== 'undefined') module.exports = Stmt;
 </script>
@@ -2124,6 +2125,7 @@ async function importMorghNavid(f) {
 function morghTable() { const mo = MO(); return Morgh.dailyPrices(mo.navid, mo.item); }
 function morghKala() { const mo = MO(); return P().kala.find(k => k.code == mo.code) || null; }
 function morghDeposits() {
+  morghOwnFix();
   const mo = MO(), th = (+mo.heldToman || 0) * 10;
   const all = B().tx.filter(t => t.dir === 'in' && t.cat === 'sale').sort((x, y) => (x.date + x.time < y.date + y.time ? -1 : 1));
   const inv = [], held = [], gone = [];
@@ -2238,6 +2240,7 @@ function renderMorgh() {
   const el = $('#morghBody'); if (!el) return; el.innerHTML = '';
   if (P().type !== 'morgh') return;
   const p = P(), mo = MO();
+  morghOwnFix();
   if (mo.navid.length) morghAuto();
   const nin = h('input', { type: 'file', accept: '.xls,.xlsx', hidden: true, onchange: async () => { const f = nin.files[0]; nin.value = ''; if (f) try { await importMorghNavid(f); } catch (e) { toast(e.message, 1); } } });
   const top = h('section', { class: 'sec' }, h('h3', {}, 'فاکتور مرغ'), h('div', { class: 'row' },
@@ -2358,7 +2361,7 @@ function morghCompTab(el, r, comps, all) {
     for (const v of cp.list) {
       const tot = v.lines.reduce((a, l) => a + l.jam - l.disc, 0), n = v.lines.length;
       v.lines.forEach((l, i) => {
-        const head = i ? [] : [h('td', { rowspan: n }, v.date), h('td', { rowspan: n, class: 'n' }, v.inv)];
+        const head = i ? [] : [h('td', { rowspan: n }, v.date), h('td', { rowspan: n }, h('b', {}, v.person ? v.person.name : v.cust), v.person ? h('small', { class: 'muted' }, ` (${v.person.code})`) : h('small', { class: 'bad' }, ' شخص سکان انتخاب نشده')), h('td', { rowspan: n, class: 'n' }, v.inv)];
         const tail = i ? [] : [h('td', { rowspan: n, class: 'n' }, h('b', {}, fmt(tot))), h('td', { rowspan: n, class: 'n' }, v.nums ? v.nums.sh : ''),
           h('td', { rowspan: n, class: 'act' }, v.warn.length ? h('span', { class: 'uw', title: v.warn.join('\n') }, '⚠ ') : null,
             mBtn('⬇', () => { try { const f = morghCompFile(v); download(f.name, f.xml); } catch (e) { toast(e.message, 1); } }, { title: 'دانلود', disabled: !(v.ok && v.nums) || undefined }),
@@ -2368,7 +2371,8 @@ function morghCompTab(el, r, comps, all) {
           h('td', { class: 'n' }, fmtQ(l.qty)), h('td', { class: 'n' }, fmt(l.fi)), h('td', { class: 'n' }, fmt(l.jam - l.disc)), ...tail));
       });
     }
-    if (cp.list.length) s3.append(h('table', { class: 'mt' }, h('thead', {}, h('tr', {}, ...['تاریخ', 'نوید', 'کالای سکان', 'مقدار', 'فی (ریال)', 'مبلغ (ریال)', 'جمع فاکتور', 'فاکتور سکان', ''].map(x => h('th', {}, x)))), tb));
+    if (cp.list.length) s3.append(h('h4', {}, `فاکتورهای ${pr ? pr.name + ' (' + pr.code + ')' : c}`));
+    if (cp.list.length) s3.append(h('table', { class: 'mt' }, h('thead', {}, h('tr', {}, ...['تاریخ', 'شرکت (مشتری فاکتور)', 'نوید', 'کالای سکان', 'مقدار', 'فی (ریال)', 'مبلغ (ریال)', 'جمع فاکتور', 'فاکتور سکان', ''].map(x => h('th', {}, x)))), tb));
     else s3.append(h('p', { class: 'muted' }, 'در این بازه فاکتور تازه‌ای نیست.'));
   }
   const gone = [...Object.keys(mo.cDone), ...Object.keys(mo.cSkip)].filter(k => k.split('|')[2] === q);
@@ -2386,6 +2390,14 @@ function newBank() {
 }
 const B = () => { const p = P(); if (!p.bank) p.bank = newBank(); else { const d = newBank(); for (const k in d) if (!(k in p.bank)) p.bank[k] = d[k]; } if (!p.bank.rules || Array.isArray(p.bank.rules)) p.bank.rules = JSON.parse(JSON.stringify(Stmt.DEF_RULES)); return p.bank; };
 const CAT_COL = { sale: '#1b8a4b', company: '#1b5e8a', shaparak: '#8a6d1b', loan: '#7a3db8', personal: '#b8443d', fee: '#888', out: '#555', review: '#d07a00' };
+function morghOwnFix() { // family accounts are always personal in morgh (overrides learned people / manual sale)
+  const b = B(); if (P().type !== 'morgh' || b.morghOwn) return;
+  const own = Stmt.MORGH_OWN.map(Core.norm), hit = t => own.some(w => (t.who || '').includes(w) || (t.desc || '').includes(w));
+  b.rules.personal = [...new Set([...(b.rules.personal || []), ...Stmt.MORGH_OWN])];
+  for (const k of Object.keys(b.people)) if (own.some(w => k.includes(w))) delete b.people[k];
+  for (const t of b.tx) if (t.manual && hit(t)) delete t.manual;
+  b.morghOwn = 1; reclass(); save();
+}
 function reclass() { const b = B(); for (const t of b.tx) t.cat = Stmt.classify(t, b.rules, b.people, b.owner); }
 function addTx(list) {
   const b = B(), have = new Set(b.tx.map(t => t.id)); let n = 0;
@@ -2471,6 +2483,7 @@ let BANKSET = false;
 function renderBank() {
   const el = $('#bankBody'); if (!el) return; el.innerHTML = '';
   const b = B(); if (P().type === 'morgh' && !b.morghRules) { b.rules = JSON.parse(JSON.stringify(Stmt.MORGH_RULES)); b.morghRules = 1; reclass(); save(); }
+  morghOwnFix();
   const F = BANK.f, money = a => fmt(BANK.toman ? Math.round(a / 10) : a);
   const ta = k => h('label', { class: 'fld' }, h('span', {}, Stmt.CATS[k]), h('textarea', { rows: 3, onchange: e => { b.rules[k] = e.target.value.split('\n').map(s => s.trim()).filter(Boolean); reclass(); save(); renderBank(); } }, (b.rules[k] || []).join('\n')));
   const ppl = Object.entries(b.people);
