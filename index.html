@@ -131,9 +131,11 @@ tr.off td{opacity:.45}
       <label>تاریخ فاکتورها: <input id="salesDate" class="date"></label>
       <span class="sp"></span>
       <button id="tplBtn">⬇ قالب اکسل فروش</button>
+      <button id="expBtn" title="چند اکسل صندوق را با هم انتخاب کن">🧾 هزینه پرسنلی از چند اکسل</button><input type="file" id="expFiles" accept=".xls,.xlsx" multiple hidden>
       <button id="clearBtn" class="danger" hidden>🗑 پاک کردن</button>
     </div>
     <div class="drop" id="salesDrop"><span class="ic">📥</span><b>اکسل فروش صندوق را اینجا بکش</b>یا کلیک کن و فایل را انتخاب کن<input type="file" id="salesFile" accept=".xls,.xlsx" hidden></div>
+    <div id="expMultiBody"></div>
     <div id="salesBody"></div>
   </div>
   <div class="page" id="pProd" hidden>
@@ -997,7 +999,7 @@ function newProfile(name) {
   return { name, prefix: name, kala: [], persons: [],
     sales: { walkinName: 'مشتری بدون اشتراک', walkinBid: '', cashBid: '', babat: '',
       next: { doc: '', sh: '', havale: '', mabna: '', aghlamid: '' },
-      units: { 'کیلوگرم': 1, 'سی سی': 2, 'گرم': 3, 'ورق': 4, 'بسته': 5, 'اسلایس': 6, 'کارتن': 7, 'عدد': 31 }, itemMap: {}, custMap: {}, weights: [] },
+      units: { 'کیلوگرم': 1, 'سی سی': 2, 'گرم': 3, 'ورق': 4, 'بسته': 5, 'اسلایس': 6, 'کارتن': 7, 'عدد': 31 }, itemMap: {}, custMap: {}, weights: [], expenseCusts: ['قهوه و نبات پرسنلی'] },
     prod: newProd() };
 }
 function newProd() { return { recipes: [], itemMap: {}, prodMap: {}, yields: {}, salesMap: {}, next: { doc: '', build: '', use: '' }, perUnit: true }; }
@@ -1011,7 +1013,7 @@ if (!DB.v2) {
 }
 if (!Object.keys(DB.profiles).length) { DB.profiles = { p1: Object.assign(newProfile('بدون دفتر'), { placeholder: true }) }; DB.active = 'p1'; }
 if (!DB.profiles[DB.active]) DB.active = Object.keys(DB.profiles)[0];
-const normProfile = d => { const p = Object.assign(newProfile(d.name || d.sekanDb || 'بدون نام'), d); p.prod = Object.assign(newProd(), d.prod || {}); if (p.sales) p.sales.units = Object.assign({}, newProfile('').sales.units, p.sales.units || {}); return p; };
+const normProfile = d => { const p = Object.assign(newProfile(d.name || d.sekanDb || 'بدون نام'), d); p.prod = Object.assign(newProd(), d.prod || {}); if (p.sales) { p.sales.units = Object.assign({}, newProfile('').sales.units, p.sales.units || {}); if (!Array.isArray(p.sales.expenseCusts)) p.sales.expenseCusts = ['قهوه و نبات پرسنلی']; } return p; };
 for (const k of Object.keys(DB.profiles)) DB.profiles[k] = normProfile(DB.profiles[k]);
 const dbJson = o => JSON.stringify(o, (k, v) => k.startsWith('_') ? undefined : v);
 const saveLocal = () => localStorage.setItem(KEY, dbJson(DB));
@@ -1163,9 +1165,43 @@ function nextNums() {
   }
   return out;
 }
+// internal-expense customers (e.g. staff coffee): no sales invoice, still counted in production
+const expSet = () => new Set((P().sales.expenseCusts || []).map(Core.norm).filter(Boolean));
+const isExp = (r, set) => set.has(Core.norm(r.cust));
+function saleRows() { const s = expSet(); return SALES.rows.filter(r => !isExp(r, s)); }
+function expAgg(rows) {
+  const s = expSet(), m = new Map();
+  for (const r of rows) { if (!isExp(r, s)) continue; const k = Core.norm(r.item); const a = m.get(k) || { item: r.item, qty: 0, gross: 0, net: 0 }; a.qty += r.qty; a.gross += r.price * r.qty; a.net += r.net; m.set(k, a); }
+  return [...m.values()].sort((a, b) => b.gross - a.gross);
+}
+function expExcel(list, label) {
+  const rows = [['کالا', 'تعداد', 'مبلغ (قبل از تخفیف)']].concat(list.map(a => [a.item, +a.qty.toFixed(3), Math.round(a.gross)]));
+  rows.push(['جمع', +list.reduce((s, a) => s + a.qty, 0).toFixed(3), Math.round(list.reduce((s, a) => s + a.gross, 0))]);
+  const ws = XLSX.utils.aoa_to_sheet(rows); ws['!views'] = [{ RTL: true }]; const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'هزینه پرسنلی');
+  XLSX.writeFile(wb, `هزینه_پرسنلی_${safe(label)}.xlsx`);
+}
+function expCard(list, title, label) {
+  if (!list.length) return null;
+  const tg = list.reduce((s, a) => s + a.gross, 0);
+  return h('div', { class: 'card' }, h('div', { class: 'chead' }, h('div', { class: 'who' }, h('b', {}, title), h('small', { class: 'muted' }, '  فاکتور فروش ندارد؛ در تولید حساب می‌شود. در سکان هزینه مصرفی بزن.'))),
+    h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'کالا'), h('th', {}, 'تعداد'), h('th', {}, 'مبلغ قبل از تخفیف'))),
+      h('tbody', {}, ...list.map(a => h('tr', {}, h('td', {}, a.item), h('td', { class: 'n' }, fmtQ(a.qty)), h('td', { class: 'n' }, fmt(Math.round(a.gross))))))),
+    h('div', { class: 'cfoot' }, h('small', { class: 'muted' }, `${list.length} کالا`), h('b', {}, `جمع: ${fmt(Math.round(tg))}`), h('button', { onclick: () => expExcel(list, label) }, '⬇ اکسل')));
+}
+async function expMulti(files) {
+  try {
+    let rows = [], names = [];
+    for (const f of files) { rows = rows.concat(Core.parseSales(await readRows(f))); names.push(f.name); }
+    const list = expAgg(rows);
+    const box = $('#expMultiBody'); box.innerHTML = '';
+    if (!list.length) { box.append(h('div', { class: 'warn' }, `در ${files.length} فایل، خطی با مشتری‌های هزینه‌ای پیدا نشد.`)); return; }
+    box.append(expCard(list, `🧾 هزینه پرسنلی تجمیعی (${files.length} فایل)`, `${files.length}_فایل`));
+    toast(`${files.length} فایل خوانده شد`);
+  } catch (e) { toast(e.message, 1); }
+}
 function computeInvoices() {
   const prof = P();
-  const groups = Core.groupSales(SALES.rows, prof);
+  const groups = Core.groupSales(saleRows(), prof);
   const base = nextNums();
   let i = 0, ag = base ? base.aghlamid : 0;
   for (const g of groups) {
@@ -1213,7 +1249,7 @@ function renderSales() {
   let groups;
   try { groups = computeInvoices(); } catch (e) { root.append(h('div', { class: 'err' }, e.message)); return; }
   SALES.groups = groups;
-  const excelTotal = SALES.rows.reduce((s, r) => s + r.net, 0);
+  const excelTotal = saleRows().reduce((s, r) => s + r.net, 0);
   const sum = groups.reduce((s, g) => s + g.total, 0);
   const bad = groups.filter(g => !g.ok).length;
   root.append(h('div', { class: 'summary' },
@@ -1225,6 +1261,8 @@ function renderSales() {
     h('button', { class: 'primary', disabled: !groups.some(g => g.ok && g.nums), onclick: downloadAll }, 'دانلود همه (ZIP)')
   ));
   for (const g of groups) root.append(card(g));
+  const ec = expCard(expAgg(SALES.rows), '🧾 هزینه پرسنلی (جدا از فروش)', SALES.fileName.replace(/\.xlsx?$/i, ''));
+  if (ec) root.append(ec);
 }
 function card(g) {
   const ov = SALES.overrides[g.key] || (SALES.overrides[g.key] = {});
@@ -1283,6 +1321,7 @@ function setupDrop(zone, input, fn) {
   zone.addEventListener('dragleave', () => zone.classList.remove('over'));
   zone.addEventListener('drop', e => { e.preventDefault(); zone.classList.remove('over'); if (e.dataTransfer.files[0]) fn(e.dataTransfer.files[0]); });
 }
+(() => { const inp = $('#expFiles'); $('#expBtn').addEventListener('click', () => inp.click()); inp.addEventListener('change', () => { const fs = [...inp.files]; inp.value = ''; if (fs.length) expMulti(fs); }); })();
 $('#clearBtn').addEventListener('click', () => { SALES.rows = null; SALES.groups = null; SALES.fileName = ''; SALES.overrides = {}; renderSales(); toast('پاک شد'); });
 setupDrop($('#salesDrop'), $('#salesFile'), loadSales);
 $('#salesDate').value = SALES.date;
@@ -1353,6 +1392,8 @@ function renderSettings() {
     h('h4', {}, 'شناسه واحدها در سکان'),
     h('textarea', { rows: 3, onchange: e => { const u = {}; for (const line of e.target.value.split('\n')) { const m = line.split('='); if (m.length === 2 && m[0].trim()) u[Core.norm(m[0])] = +Core.digits(m[1].trim()); } S.units = u; save(); } },
       Object.entries(S.units).map(([k, v]) => `${k}=${v}`).join('\n')),
+    h('h4', {}, 'مشتری‌های هزینه‌ای (فاکتور فروش نمی‌گیرند، در تولید حساب می‌شوند)'),
+    h('textarea', { rows: 2, placeholder: 'هر خط یک اسم، مثل: قهوه و نبات پرسنلی', onchange: e => { S.expenseCusts = e.target.value.split('\n').map(x => x.trim()).filter(Boolean); save(); } }, (S.expenseCusts || []).join('\n')),
     h('h4', {}, 'تبدیل عدد به گرم (مثل موز)'),
     listTable(['کالای صندوق', 'کد کالای سکان', 'گرم هر عدد', ''], S.weights.map((w, i) => [w.pos, w.code, w.grams, delBtn(() => { S.weights.splice(i, 1); })])),
     h('div', { class: 'row' },
