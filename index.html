@@ -99,6 +99,12 @@ table.lst{max-width:700px;border:1px solid var(--line);border-radius:10px;margin
 .addrow{display:flex;flex-wrap:wrap;gap:8px;align-items:center;background:#f6f8ff;border:1px dashed #c9d3fb;border-radius:10px;padding:8px 10px;margin:10px 0}
 .tag{display:inline-block;font-size:11px;background:#fff0e0;color:#d9480f;border-radius:8px;padding:0 8px;margin-right:6px;font-weight:600}
 .semi{border-right:4px solid #fd7e14}
+table.mt{width:100%;border:1px solid var(--line);border-radius:10px;border-collapse:separate;border-spacing:0;margin-bottom:10px;font-size:13px;background:#fff}
+table.mt th{position:sticky;top:0;background:#f6f8fc;font-weight:600;padding:6px 8px;font-size:12px}
+table.mt td{padding:4px 8px;border-top:1px solid var(--line);vertical-align:middle}
+table.mt tr.bad td{background:#fff5f5} table.mt tr.grp td{border-top:2px solid #dfe4ee}
+table.mt td.act{white-space:nowrap} table.mt td.who{max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap} table.mt td.ds{font-size:12px;max-width:280px}
+button.mini{padding:2px 8px;font-size:12px;border-radius:6px;margin-inline-start:3px}
 .chips{display:flex;flex-wrap:wrap;gap:8px;max-height:260px;overflow:auto;padding:4px 0}
 .chip{border-radius:20px;padding:5px 14px;font-size:13px;background:#f3f5f9;border:1px solid transparent}
 .chip:hover{background:#e8edff;border-color:#c5d0fa}
@@ -2071,12 +2077,37 @@ function ironSection(money) {
 }
 
 // ================= MORGH: deposits -> chicken invoices; Navid company sales -> invoices (UI) =================
-const MOR = { set: false, pr: true, held: false, comp: true };
+const MOR = { set: false, held: false, tab: 'dep', comp: '' };
+// fixed company links and item presets (applied once per name; user can change afterwards)
+const MORGH_AUTO = {
+  comps: [['کیان تجارت', 7144, 'کیان تجارت'], ['ماکان', 7233, 'شرکت ماکان پروتئین تکین']],
+  ignore: ['شایستگان'],
+  items: [['قلوه گاه گوساله', 7208], ['قلوه گاه گوسفندی', 7208], ['گوشت گردن گوساله', 7208], ['گردن گوساله', 7208], ['سردست گوساله', 7214]]
+};
 function newMorgh() {
   return { navid: [], navidName: '', item: 'مرغ گرم بسته بندی', code: 7020, custBid: 7091, custName: 'متفرقه', babat: 'نودهی', heldToman: 100000000, unitId: 1,
-    force: {}, skip: {}, done: {}, comps: [], custMap: {}, itemMap: {}, cFrom: '', cTo: '', cDone: {}, cSkip: {}, cNoSend: {} };
+    force: {}, skip: {}, done: {}, comps: [], custMap: {}, itemMap: {}, cFrom: '', cTo: '', cDone: {}, cSkip: {}, cNoSend: {}, cIgnore: [], auto: {} };
 }
 const MO = () => { const p = P(); if (!p.morgh) p.morgh = newMorgh(); else { const d = newMorgh(); for (const k in d) if (!(k in p.morgh)) p.morgh[k] = d[k]; } return p.morgh; };
+const morghIgnored = c => { const n = Core.norm(c), mo = MO(); return MORGH_AUTO.ignore.some(w => n.includes(Core.norm(w))) || mo.cIgnore.includes(n) || /آقای|خانم/.test(n); };
+function morghAuto() { // link known companies to Sekan persons, drop excluded ones, preset item mappings
+  const mo = MO(); let ch = false;
+  const custs = [...new Set(mo.navid.map(r => Core.norm(r.cust)))];
+  const before = mo.comps.length; mo.comps = mo.comps.filter(c => !morghIgnored(c)); if (mo.comps.length !== before) ch = true;
+  for (const k of Object.keys(mo.cNoSend)) if (MORGH_AUTO.ignore.some(w => k.includes(Core.norm(w)))) { delete mo.cNoSend[k]; ch = true; }
+  for (const [w, code] of MORGH_AUTO.comps) for (const c of custs) {
+    if (!c.includes(Core.norm(w)) || morghIgnored(c) || mo.auto['c:' + c]) continue;
+    if (!mo.comps.includes(c)) mo.comps.push(c);
+    if (!mo.custMap[c]) mo.custMap[c] = code;
+    mo.auto['c:' + c] = 1; ch = true;
+  }
+  for (const [n, code] of MORGH_AUTO.items) { const k = Core.norm(n); if (mo.auto['i:' + k]) continue; if (!mo.itemMap[k]) mo.itemMap[k] = code; mo.auto['i:' + k] = 1; ch = true; }
+  if (ch) save();
+}
+function morghPerson(bid) {
+  const pr = P().persons.find(x => x.code == bid); if (pr) return pr;
+  const a = MORGH_AUTO.comps.find(x => x[1] == bid); return { code: bid, name: a ? a[2] : '؟' };
+}
 async function importMorghNavid(f) {
   const wb = XLSX.read(await f.arrayBuffer(), { type: 'array' });
   const rows = Iron.parseNavid(XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: '' }));
@@ -2085,9 +2116,9 @@ async function importMorghNavid(f) {
   const mo = MO(); mo.navid = rows; mo.navidName = f.name;
   if (!mo.comps.length) { // suggest companies once: Navid customers whose name has a company word
     const words = (B().rules.company || []).map(Core.norm).filter(Boolean);
-    mo.comps = [...new Set(rows.map(r => r.cust))].filter(c => words.some(w => c.includes(w)) && !/آقای|خانم/.test(c));
+    mo.comps = [...new Set(rows.map(r => r.cust))].filter(c => words.some(w => c.includes(w)) && !morghIgnored(c));
   }
-  save(); renderMorgh();
+  morghAuto(); save(); renderMorgh();
   toast(`${rows.length} ردیف فروش نوید (${rows[0].date} تا ${rows[rows.length - 1].date})`);
 }
 function morghTable() { const mo = MO(); return Morgh.dailyPrices(mo.navid, mo.item); }
@@ -2129,13 +2160,14 @@ function morghRange() { // company invoice range: user value, else the bank stat
   const mo = MO(), ds = B().tx.map(t => t.date).filter(Boolean).sort();
   return { from: mo.cFrom || ds[0] || '', to: mo.cTo || ds[ds.length - 1] || '', auto: !mo.cFrom && !mo.cTo };
 }
-function morghCompPlan(start) {
+function morghCompPlan(start, only) {
   const mo = MO(), p = P(), unmatched = new Map(), noCust = new Set(), rg = morghRange();
-  const raw = Morgh.companyInvoices(mo.navid, mo.comps, rg.from, rg.to).filter(v => !mo.cDone[v.key] && !mo.cSkip[v.key]);
+  const comps = mo.comps.filter(c => !morghIgnored(c) && (!only || Core.norm(c) === Core.norm(only)));
+  const raw = Morgh.companyInvoices(mo.navid, comps, rg.from, rg.to).filter(v => !mo.cDone[v.key] && !mo.cSkip[v.key]);
   const ns = v => mo.cNoSend[Core.norm(v.cust)], noSend = raw.filter(ns), list = raw.filter(v => !ns(v));
   for (const v of list) {
     v.warn = [];
-    const bid = mo.custMap[v.cust]; v.person = bid ? p.persons.find(x => x.code == bid) || { code: bid, name: '؟' } : null;
+    const bid = mo.custMap[v.cust]; v.person = bid ? morghPerson(bid) : null;
     if (!v.person) { noCust.add(v.cust); v.warn.push('شخص سکان برای این شرکت انتخاب نشده'); }
     for (const l of v.lines) {
       const m = !mo.itemMap[Core.norm(l.item)] && Core.norm(l.item) === Core.norm(mo.item) && morghKala() ? { k: morghKala() } : Iron.matchKala(l.item, p.kala, mo.itemMap);
@@ -2158,7 +2190,7 @@ function morghCompFile(v) {
   const r = Morgh.build(lines, v.nums, { custBid: v.person.code, custName: v.person.name, babat: mo.babat }, d.g);
   return { name: `${v.date.replace(/\//g, '-')}_${safe(v.person.name)}_نوید${v.inv}_فاکتور${v.nums.sh}.Foxml`, xml: r.xml };
 }
-async function morghZip(kind) {
+async function morghZip(kind, only) {
   try {
     const p = P(); if (p.sekanDb && await ensureBridge(true)) await refreshSekanNext();
     let files = [], end, mark;
@@ -2167,12 +2199,13 @@ async function morghZip(kind) {
       files = ok.map(morghFile); end = r.end;
       mark = () => { const mo = MO(), at = Date.now(); for (const v of ok) mo.done[v.t.id] = { sh: v.nums.sh, doc: v.nums.doc, at }; };
     } else {
-      const r = morghCompPlan(morghPlan().end), ok = r.list.filter(v => v.ok && v.nums); if (!ok.length) return toast('فاکتوری آماده نیست', 1);
+      const r = morghCompPlan(morghPlan().end, only), ok = r.list.filter(v => v.ok && v.nums); if (!ok.length) return toast('فاکتوری آماده نیست', 1);
       files = ok.map(morghCompFile); end = r.end;
       mark = () => { const mo = MO(), at = Date.now(); for (const v of ok) mo.cDone[v.key] = { sh: v.nums.sh, doc: v.nums.doc, at }; };
     }
     const zip = new JSZip(); for (const f of files) zip.file(f.name, f.xml);
-    download(`${safe(p.prefix || p.name)}_${kind === 'dep' ? 'فاکتور_واریزی' : 'فاکتور_شرکت'}_${files.length}.zip`, await zip.generateAsync({ type: 'blob' }));
+    const cn = only ? (MO().custMap[Core.norm(only)] ? morghPerson(MO().custMap[Core.norm(only)]).name : only) : 'شرکت';
+    download(`${safe(p.prefix || p.name)}_${kind === 'dep' ? 'فاکتور_واریزی' : 'فاکتور_' + safe(cn)}_${files.length}.zip`, await zip.generateAsync({ type: 'blob' }));
     if (confirm(`${files.length} فاکتور ساخته شد. «ساخته‌شده» علامت بخورند و شماره‌ها جلو برود؟\nسند ${end.doc} · فاکتور ${end.sh} · حواله ${end.havale} · مبنا ${end.mabna} · ردیف ${end.aghlamid}`)) {
       mark(); Object.assign(P().sales.next, end); save(); renderMorgh(); toast('ثبت شد');
     }
@@ -2205,6 +2238,7 @@ function renderMorgh() {
   const el = $('#morghBody'); if (!el) return; el.innerHTML = '';
   if (P().type !== 'morgh') return;
   const p = P(), mo = MO();
+  if (mo.navid.length) morghAuto();
   const nin = h('input', { type: 'file', accept: '.xls,.xlsx', hidden: true, onchange: async () => { const f = nin.files[0]; nin.value = ''; if (f) try { await importMorghNavid(f); } catch (e) { toast(e.message, 1); } } });
   const top = h('section', { class: 'sec' }, h('h3', {}, 'فاکتور مرغ'), h('div', { class: 'row' },
     h('button', { onclick: () => syncSekan() }, '🔌 دریافت از سکان'),
@@ -2223,7 +2257,8 @@ function renderMorgh() {
     h('div', { class: 'row' }, ...[['doc', 'سند'], ['sh', 'فاکتور'], ['havale', 'حواله'], ['mabna', 'مبنا'], ['aghlamid', 'ردیف اقلام']]
       .map(([k, l]) => field(l, () => nx[k], v => { nx[k] = Core.digits(v); }, { cls: 'sm', after: renderMorgh, ph: String(sekanSalesNext()[k] ?? '') }))),
     h('p', { class: 'muted' }, 'شماره‌ها از سکان خوانده می‌شود؛ اینجا فقط اگر خواستی بالاتر شروع شود پر کن.'),
-    Object.keys(mo.itemMap).length ? h('div', {}, h('h4', {}, 'تطبیق کالاهای نوید'), listTable(['نوید', 'سکان', ''], Object.entries(mo.itemMap).map(([k, v]) => [k, `${v} - ${(p.kala.find(x => x.code == v) || {}).name || '؟'}`, h('button', { class: 'x', onclick: () => { delete mo.itemMap[k]; save(); renderMorgh(); } }, '✕')]))) : null));
+    Object.keys(mo.itemMap).length ? h('div', {}, h('h4', {}, 'تطبیق کالاهای نوید'), listTable(['نوید', 'سکان', ''], Object.entries(mo.itemMap).map(([k, v]) => [k, `${v} - ${(p.kala.find(x => x.code == v) || {}).name || '؟'}`, h('button', { class: 'x', onclick: () => { delete mo.itemMap[k]; save(); renderMorgh(); } }, '✕')]))) : null,
+    mo.cIgnore.length ? h('div', {}, h('h4', {}, 'مشتری‌هایی که شرکت حساب نمی‌شوند'), listTable(['نوید', ''], mo.cIgnore.map(c => [c, h('button', { class: 'x', title: 'دوباره پیشنهاد شود', onclick: () => { mo.cIgnore = mo.cIgnore.filter(x => x !== c); save(); renderMorgh(); } }, '✕')]))) : null));
   const warn = [];
   if (!p.kala.length) warn.push('لیست کالای سکان نیست؛ «دریافت از سکان» را بزن.');
   else if (!morghKala()) warn.push(`کالای ${mo.code} در لیست کالای سکان نیست؛ کد را در تنظیمات درست کن.`);
@@ -2232,77 +2267,115 @@ function renderMorgh() {
   if (warn.length) top.append(h('div', { class: 'warn' }, ...warn.map(w => h('div', {}, '⚠ ' + w))));
   if (!mo.navid.length) return;
   const r = morghPlan();
-  // 1. daily price
-  el.append(h('details', { class: 'sec', open: MOR.pr || undefined, ontoggle: e => { MOR.pr = e.target.open; } }, h('summary', {}, `💲 قیمت روز ${mo.item} (${r.tb.length} روز، ${mo.navid[0].date} تا ${mo.navid[mo.navid.length - 1].date})`),
+  const comps = mo.comps.filter(c => !morghIgnored(c));
+  const all = comps.length ? morghCompPlan(r.end) : { list: [], noSend: [], unmatched: new Map() };
+  // sub tabs
+  const nDep = r.invs.filter(v => v.ok && v.nums).length;
+  el.append(h('div', { class: 'subtabs' }, ...[['price', `💲 قیمت روز (${r.tb.length})`], ['dep', `🏦 واریزی‌ها (${nDep})`], ['comp', `🏢 شرکت‌ها (${all.list.length})`]]
+    .map(([k, l]) => h('button', { class: 'stab' + (MOR.tab === k ? ' on' : ''), onclick: () => { MOR.tab = k; renderMorgh(); } }, l)),
+    h('button', { style: 'margin-inline-start:auto', onclick: () => morghExcel(r, comps.length ? all : null) }, '⬇ اکسل همه')));
+  if (MOR.tab === 'price') return morghPriceTab(el, r);
+  if (MOR.tab === 'comp') return morghCompTab(el, r, comps, all);
+  morghDepTab(el, r);
+}
+function morghPriceTab(el, r) {
+  const mo = MO();
+  el.append(h('section', { class: 'sec' }, h('h3', {}, `قیمت روز ${mo.item} (${mo.navid[0].date} تا ${mo.navid[mo.navid.length - 1].date})`),
     h('p', { class: 'muted' }, 'قیمت هر روز = پرتکرارترین قیمت فروش آن روز در نوید (ریال). روزی که فروش نبود، قیمت آخرین روز قبلش.'),
     h('table', { class: 'lst' }, h('thead', {}, h('tr', {}, ...['تاریخ', 'قیمت روز (ریال)', 'تکرار', 'کمترین', 'بیشترین'].map(x => h('th', {}, x)))),
       h('tbody', {}, ...r.tb.map(x => h('tr', {}, h('td', {}, x.date), h('td', { class: 'n' }, h('b', {}, fmt(x.price))), h('td', { class: 'muted' }, `${x.hits} از ${x.n}`), h('td', { class: 'n muted' }, fmt(x.min)), h('td', { class: 'n muted' }, fmt(x.max))))))));
-  // 2. deposits
-  const s2 = h('section', { class: 'sec' }, h('h3', {}, '۱. فاکتور واریزی‌ها'));
+}
+const mBtn = (t, f, o = {}) => h('button', Object.assign({ class: 'mini', onclick: f }, o), t);
+function morghDepTab(el, r) {
+  const mo = MO(), s2 = h('section', { class: 'sec' });
   el.append(s2);
-  if (!r.all.length) s2.append(h('p', { class: 'muted' }, 'صورتحساب بانک در تب «واریزی‌ها» وارد نشده یا واریزی «فروش» ندارد.'));
-  const ok = r.invs.filter(v => v.ok && v.nums);
+  if (!r.all.length) { s2.append(h('p', { class: 'muted' }, 'صورتحساب بانک در تب «واریزی‌ها» وارد نشده یا واریزی «فروش» ندارد.')); return; }
+  const ok = r.invs.filter(v => v.ok && v.nums), bad = r.invs.filter(v => !v.ok);
   const sum = ok.reduce((a, v) => a + v.t.amount, 0), kg = ok.reduce((a, v) => a + v.line.qty, 0);
-  s2.append(h('div', { class: 'summary' }, h('span', {}, `${ok.length} فاکتور (ریال)`), h('span', {}, `جمع ${fmt(sum)}`), h('span', {}, `${fmtQ(Math.round(kg * 100) / 100)} کیلو`),
+  s2.append(h('div', { class: 'summary' }, h('span', {}, `${ok.length} فاکتور`), h('span', {}, `جمع ${fmt(sum)} ریال`), h('span', {}, `${fmtQ(Math.round(kg * 100) / 100)} کیلو`),
+    bad.length ? h('span', { class: 'bad' }, `${bad.length} ایراددار`) : null,
     r.held.length ? h('span', { class: 'muted' }, `${r.held.length} نگه‌داشته`) : null, r.gone.length ? h('span', { class: 'muted' }, `${r.gone.length} ساخته‌شده/کنار گذاشته`) : null,
-    h('button', { class: 'primary', disabled: !ok.length || undefined, onclick: () => morghZip('dep') }, '⬇ دانلود همه (ZIP)'),
-    h('button', { onclick: () => morghExcel(r, mo.comps.length ? morghCompPlan(r.end) : null) }, '⬇ اکسل لیست')));
+    h('button', { class: 'primary', disabled: !ok.length || undefined, onclick: () => morghZip('dep') }, '⬇ دانلود همه (ZIP)')));
   if (r.held.length) s2.append(h('details', { class: 'sec', open: MOR.held || undefined, ontoggle: e => { MOR.held = e.target.open; } },
     h('summary', {}, `⏸ نگه‌داشته: ${fmtToman(mo.heldToman)} تومان و بالاتر (${r.held.length}، جمع ${fmt(r.held.reduce((a, t) => a + t.amount, 0))} ریال)`),
-    h('p', { class: 'muted' }, 'این‌ها فعلاً فاکتور نمی‌شوند. بعد از بررسی با نوید، هر کدام را خواستی «فاکتور کن» بزن.'),
-    h('table', { class: 'lst' }, h('tbody', {}, ...r.held.map(t => h('tr', {}, h('td', {}, t.date), h('td', {}, t.bank), h('td', { class: 'n' }, fmt(t.amount)), h('td', {}, t.who || ''), h('td', { class: 'muted', style: 'font-size:12px;max-width:280px' }, t.desc.slice(0, 80)),
-      h('td', { style: 'white-space:nowrap' }, h('button', { onclick: () => { mo.force[t.id] = 1; save(); renderMorgh(); } }, '➕ فاکتور کن'))))))));
-  for (const v of r.invs) {
-    const t = v.t;
-    s2.append(morghCard({ who: mo.custName, bid: mo.custBid, sub: `واریزی ${t.bank}: ${fmt(t.amount)} ریال${t.who ? ' · ' + t.who : ''}`, date: t.date,
-      rows: v.ok ? [[v.line.name, v.line.code, v.line.qty, v.line.fi, Math.round(v.line.qty * v.line.fi), v.line.disc]] : [], total: v.total, nums: v.nums, ok: v.ok, warn: v.warn,
-      btns: [mo.force[t.id] ? h('button', { onclick: () => { delete mo.force[t.id]; save(); renderMorgh(); } }, '⏸ نگه دار') : null,
-        h('button', { onclick: () => { mo.skip[t.id] = 1; save(); renderMorgh(); } }, '✕ کنار بگذار'),
-        h('button', { disabled: !(v.ok && v.nums) || undefined, onclick: () => { try { const f = morghFile(v); download(f.name, f.xml); } catch (e) { toast(e.message, 1); } } }, 'دانلود')] }));
-  }
+    h('table', { class: 'mt' }, h('tbody', {}, ...r.held.map(t => h('tr', {}, h('td', {}, t.date), h('td', {}, t.bank), h('td', { class: 'n' }, fmt(t.amount)), h('td', {}, t.who || ''), h('td', { class: 'muted ds' }, t.desc.slice(0, 80)),
+      h('td', {}, mBtn('➕ فاکتور کن', () => { mo.force[t.id] = 1; save(); renderMorgh(); }))))))));
+  const kn = morghKala();
+  const tb = h('tbody');
+  r.invs.forEach((v, i) => { const t = v.t;
+    tb.append(h('tr', { class: v.ok ? '' : 'bad' }, h('td', { class: 'muted' }, i + 1), h('td', {}, t.date), h('td', {}, t.bank), h('td', { class: 'who' }, t.who || ''),
+      h('td', { class: 'n' }, h('b', {}, fmt(t.amount))),
+      ...(v.ok ? [h('td', { class: 'n' }, fmtQ(v.line.qty)), h('td', { class: 'n' }, fmt(v.line.fi)), h('td', { class: 'n muted' }, fmt(v.line.disc))] : [h('td', { colspan: 3, class: 'bad' }, v.warn.join('؛ '))]),
+      h('td', { class: 'n' }, v.nums ? v.nums.sh : ''),
+      h('td', { class: 'act' }, v.ok && v.warn.length ? h('span', { class: 'uw', title: v.warn.join('\n') }, '⚠ ') : null,
+        mo.force[t.id] ? mBtn('⏸', () => { delete mo.force[t.id]; save(); renderMorgh(); }, { title: 'نگه دار' }) : null,
+        mBtn('⬇', () => { try { const f = morghFile(v); download(f.name, f.xml); } catch (e) { toast(e.message, 1); } }, { title: 'دانلود', disabled: !(v.ok && v.nums) || undefined }),
+        mBtn('✕', () => { mo.skip[t.id] = 1; save(); renderMorgh(); }, { title: 'کنار بگذار' }))));
+  });
+  if (r.invs.length) s2.append(h('table', { class: 'mt' }, h('thead', {}, h('tr', {}, ...['#', 'تاریخ', 'بانک', 'واریزکننده', 'واریزی (ریال)', 'وزن (کیلو)', 'فی (ریال)', 'تخفیف', 'فاکتور', ''].map(x => h('th', {}, x)))), tb));
   if (r.gone.length) s2.append(h('details', {}, h('summary', {}, `ساخته‌شده یا کنار گذاشته (${r.gone.length})`),
-    h('table', { class: 'lst' }, h('tbody', {}, ...r.gone.map(t => h('tr', {}, h('td', {}, t.date), h('td', {}, t.bank), h('td', { class: 'n' }, fmt(t.amount)),
+    h('table', { class: 'mt' }, h('tbody', {}, ...r.gone.map(t => h('tr', {}, h('td', {}, t.date), h('td', {}, t.bank), h('td', { class: 'n' }, fmt(t.amount)),
       h('td', {}, mo.done[t.id] ? `ساخته شد، فاکتور ${mo.done[t.id].sh}` : 'کنار گذاشته'),
-      h('td', {}, h('button', { onclick: () => { delete mo.done[t.id]; delete mo.skip[t.id]; save(); renderMorgh(); } }, '↩ برگردان'))))))));
-  s2.append(h('p', { class: 'muted' }, `هر واریزی یک فاکتور: یک قلم ${morghKala() ? morghKala().name : mo.code}، وزن دو رقم اعشار، تخفیف تا مبلغ دقیقاً برابر واریزی شود، بدون ارزش افزوده، نسیه به «${mo.custName}». سکان تاریخ فایل را نمی‌خواند؛ تاریخ اول اسم فایل است.`));
-  // 3. companies
-  const s3 = h('section', { class: 'sec' }, h('h3', {}, '۲. فاکتور شرکت‌ها (از فروش نوید)'));
+      h('td', {}, mBtn('↩ برگردان', () => { delete mo.done[t.id]; delete mo.skip[t.id]; save(); renderMorgh(); }))))))));
+  s2.append(h('p', { class: 'muted' }, `هر واریزی یک فاکتور: یک قلم ${kn ? kn.name : mo.code}، وزن دو رقم اعشار، تخفیف تا مبلغ دقیقاً برابر واریزی شود، بدون ارزش افزوده، نسیه به «${mo.custName}» (${mo.custBid})، بابت ${mo.babat}. سکان تاریخ فایل را نمی‌خواند؛ تاریخ اول اسم فایل است.`));
+}
+function morghCompTab(el, r, comps, all) {
+  const mo = MO(), p = P(), s3 = h('section', { class: 'sec' });
   el.append(s3);
   const custs = [...new Set(mo.navid.map(x => x.cust))].sort((a, b) => a.localeCompare(b, 'fa'));
-  let dl = $('#dlNavCust'); if (!dl) { dl = h('datalist', { id: 'dlNavCust' }); document.body.append(dl); } dl.innerHTML = ''; custs.forEach(c => dl.append(h('option', { value: c })));
+  let dl = $('#dlNavCust'); if (!dl) { dl = h('datalist', { id: 'dlNavCust' }); document.body.append(dl); } dl.innerHTML = ''; custs.filter(c => !comps.includes(c)).forEach(c => dl.append(h('option', { value: c })));
   personOptions(); kalaOptions();
   const rg0 = morghRange();
   s3.append(h('div', { class: 'row' },
     h('label', { class: 'fld' }, h('span', {}, 'از تاریخ'), h('input', { class: 'date', value: rg0.from, title: rg0.auto ? 'خودکار: بازه صورتحساب' : '', onchange: e => { const v = e.target.value.trim(); if (v && !Core.parseJ(v)) return toast('تاریخ نامعتبر', 1); mo.cFrom = v ? Core.jStr(Core.parseJ(v).j) : ''; save(); renderMorgh(); } })),
     h('label', { class: 'fld' }, h('span', {}, 'تا تاریخ'), h('input', { class: 'date', value: rg0.to, onchange: e => { const v = e.target.value.trim(); if (v && !Core.parseJ(v)) return toast('تاریخ نامعتبر', 1); mo.cTo = v ? Core.jStr(Core.parseJ(v).j) : ''; save(); renderMorgh(); } })),
     rg0.auto ? h('small', { class: 'muted' }, 'بازه صورتحساب (خودکار)') : h('button', { title: 'برگشت به بازه صورتحساب', onclick: () => { mo.cFrom = ''; mo.cTo = ''; save(); renderMorgh(); } }, '↺ بازه صورتحساب'),
-    h('input', { list: 'dlNavCust', placeholder: '+ افزودن مشتری نوید به شرکت‌ها…', style: 'min-width:260px', onchange: e => { const c = Core.norm(e.target.value); if (c && custs.includes(c) && !mo.comps.includes(c)) { mo.comps.push(c); save(); renderMorgh(); } else e.target.value = ''; } })));
-  if (!mo.comps.length) { s3.append(h('p', { class: 'muted' }, 'هنوز شرکتی انتخاب نشده.')); return; }
-  s3.append(h('table', { class: 'lst' }, h('thead', {}, h('tr', {}, ...['مشتری در نوید', 'شخص در سکان', 'ارسال', ''].map(x => h('th', {}, x)))),
-    h('tbody', {}, ...mo.comps.map(c => { const bid = mo.custMap[c], pr = bid ? p.persons.find(x => x.code == bid) : null; return h('tr', {}, h('td', {}, c),
-      h('td', {}, h('input', { list: 'dlPers', class: 'pick', value: bid ? `${bid} - ${pr ? pr.name : '؟'}` : '', placeholder: 'انتخاب شخص از سکان…', onchange: e => { const k = codeOf(e.target.value); if (k) mo.custMap[c] = k; else delete mo.custMap[c]; save(); renderMorgh(); } })),
-      h('td', {}, h('button', { class: mo.cNoSend[Core.norm(c)] ? 'primary' : '', title: 'فاکتورهای این شرکت ساخته و ارسال نشود', onclick: () => { const q = Core.norm(c); if (mo.cNoSend[q]) delete mo.cNoSend[q]; else mo.cNoSend[q] = 1; save(); renderMorgh(); } }, mo.cNoSend[Core.norm(c)] ? '🚫 نیاز به ارسال ندارد' : 'نیاز به ارسال ندارد؟')),
-      h('td', {}, h('button', { class: 'x', title: 'از لیست شرکت‌ها بردار', onclick: () => { mo.comps = mo.comps.filter(x => x !== c); save(); renderMorgh(); } }, '✕'))); }))));
-  const c = morghCompPlan(r.end);
-  if (c.unmatched.size) s3.append(h('div', { class: 'card cbad' }, h('b', {}, `کالاهای نوید که در سکان پیدا نشدند (${c.unmatched.size})`),
-    h('table', {}, h('tbody', {}, ...[...c.unmatched].map(([n, err]) => h('tr', {}, h('td', {}, n), h('td', {}, h('small', { class: 'bad' }, err)),
+    h('input', { list: 'dlNavCust', placeholder: '+ افزودن مشتری نوید به شرکت‌ها…', style: 'min-width:260px', onchange: e => { const c = Core.norm(e.target.value); if (c && custs.includes(c) && !comps.includes(c)) { mo.comps.push(c); mo.cIgnore = mo.cIgnore.filter(x => x !== c); save(); MOR.comp = c; renderMorgh(); } else e.target.value = ''; } })));
+  if (!comps.length) { s3.append(h('p', { class: 'muted' }, 'هنوز شرکتی انتخاب نشده.')); return; }
+  if (!comps.includes(MOR.comp)) MOR.comp = comps[0];
+  // company picker: one button per company
+  const cnt = c => all.list.filter(v => v.cust === Core.norm(c)).length + all.noSend.filter(v => v.cust === Core.norm(c)).length;
+  s3.append(h('div', { class: 'subtabs' }, ...comps.map(c => { const bid = mo.custMap[c];
+    return h('button', { class: 'stab' + (MOR.comp === c ? ' on' : ''), onclick: () => { MOR.comp = c; renderMorgh(); } }, bid ? morghPerson(bid).name : c, ` (${cnt(c)})`); })));
+  const c = MOR.comp, bid = mo.custMap[c], pr = bid ? morghPerson(bid) : null, q = Core.norm(c);
+  s3.append(h('div', { class: 'row' },
+    h('label', { class: 'fld' }, h('span', {}, 'نام در نوید'), h('b', { style: 'color:var(--txt)' }, c)),
+    h('label', { class: 'fld' }, h('span', {}, 'شخص در سکان'), h('input', { list: 'dlPers', class: 'pick', value: bid ? `${bid} - ${pr.name}` : '', placeholder: 'انتخاب شخص از سکان…', onchange: e => { const k = codeOf(e.target.value); if (k) mo.custMap[c] = k; else delete mo.custMap[c]; save(); renderMorgh(); } })),
+    h('button', { class: mo.cNoSend[q] ? 'primary' : '', title: 'فاکتورهای این شرکت ساخته نشود', onclick: () => { if (mo.cNoSend[q]) delete mo.cNoSend[q]; else mo.cNoSend[q] = 1; save(); renderMorgh(); } }, mo.cNoSend[q] ? '🚫 نیاز به ارسال ندارد' : 'نیاز به ارسال ندارد؟'),
+    h('button', { class: 'danger', title: 'از لیست شرکت‌ها بردار (دوباره پیشنهاد نمی‌شود)', onclick: () => { if (!confirm(`«${c}» از شرکت‌ها برداشته شود؟`)) return; mo.comps = mo.comps.filter(x => x !== c); if (!mo.cIgnore.includes(c)) mo.cIgnore.push(c); save(); renderMorgh(); } }, '✕ شرکت نیست')));
+  const cp = morghCompPlan(r.end, c);
+  if (cp.unmatched.size) s3.append(h('div', { class: 'warn' }, h('b', {}, `کالاهای نوید که در سکان پیدا نشدند (${cp.unmatched.size})`),
+    h('table', {}, h('tbody', {}, ...[...cp.unmatched].map(([n, err]) => h('tr', {}, h('td', {}, n), h('td', {}, h('small', { class: 'bad' }, err)),
       h('td', {}, h('input', { list: 'dlKala', class: 'pick', placeholder: 'انتخاب کالا از سکان…', onchange: e => { const k = codeOf(e.target.value); if (!k) return; mo.itemMap[n] = k; save(); renderMorgh(); } }))))))));
-  const cok = c.list.filter(v => v.ok && v.nums);
-  s3.append(h('div', { class: 'summary' }, h('span', {}, `${cok.length} از ${c.list.length} فاکتور آماده`), h('span', {}, `جمع ${fmt(cok.reduce((a, v) => a + v.lines.reduce((b, l) => b + l.jam - l.disc, 0), 0))} ریال`),
-    Object.keys(mo.cDone).length ? h('span', { class: 'muted' }, `${Object.keys(mo.cDone).length} ساخته‌شده قبلی`) : null,
-    h('button', { class: 'primary', disabled: !cok.length || undefined, onclick: () => morghZip('comp') }, '⬇ دانلود فاکتور شرکت‌ها (ZIP)')));
-  for (const v of c.list) s3.append(morghCard({ who: v.person ? v.person.name : v.cust, bid: v.person ? v.person.code : '', sub: `نوید فاکتور ${v.inv}`, date: v.date,
-    rows: v.lines.map(l => [l.k ? l.k.name : l.item, l.k ? l.k.code : '', l.qty, l.fi, l.jam, l.disc]), total: v.lines.reduce((a, l) => a + l.jam - l.disc, 0), nums: v.nums, ok: v.ok, warn: v.warn,
-    btns: [h('button', { onclick: () => { mo.cSkip[v.key] = 1; save(); renderMorgh(); } }, '✕ کنار بگذار'),
-      h('button', { disabled: !(v.ok && v.nums) || undefined, onclick: () => { try { const f = morghCompFile(v); download(f.name, f.xml); } catch (e) { toast(e.message, 1); } } }, 'دانلود')] }));
-  if (c.noSend.length) s3.append(h('details', {}, h('summary', {}, `🚫 نیاز به ارسال ندارد (${c.noSend.length} فاکتور نوید، ${[...new Set(c.noSend.map(v => v.cust))].join('، ')})`),
-    h('table', { class: 'lst' }, h('tbody', {}, ...c.noSend.map(v => h('tr', {}, h('td', {}, v.date), h('td', {}, v.cust), h('td', {}, 'نوید ' + v.inv),
-      h('td', {}, v.lines.map(l => `${l.item} ${l.qty}`).join('، ')), h('td', { class: 'n' }, fmt(v.lines.reduce((a, l) => a + l.amt, 0)))))))));
-  const cg = Object.keys(mo.cDone).length + Object.keys(mo.cSkip).length;
-  if (cg) s3.append(h('details', {}, h('summary', {}, `فاکتور شرکت ساخته‌شده یا کنار گذاشته (${cg})`),
-    h('table', { class: 'lst' }, h('tbody', {}, ...[...Object.keys(mo.cDone), ...Object.keys(mo.cSkip)].map(k => { const [inv, d, cu] = k.split('|'); return h('tr', {}, h('td', {}, d), h('td', {}, cu), h('td', {}, 'نوید ' + inv),
-      h('td', {}, mo.cDone[k] ? `ساخته شد، فاکتور ${mo.cDone[k].sh}` : 'کنار گذاشته'), h('td', {}, h('button', { onclick: () => { delete mo.cDone[k]; delete mo.cSkip[k]; save(); renderMorgh(); } }, '↩ برگردان'))); })))));
-  s3.append(h('p', { class: 'muted' }, 'هر فاکتور نوید یک فاکتور سکان: وزن و قیمت واقعی نوید، بدون ارزش افزوده، نسیه به شخص انتخاب‌شده. اگر فی نوید رند نبود، اختلاف چند ریالی به‌صورت تخفیف می‌آید.'));
+  if (mo.cNoSend[q]) {
+    s3.append(h('p', { class: 'muted' }, `🚫 برای این شرکت فاکتور ساخته نمی‌شود (${cp.noSend.length} فاکتور نوید در بازه، جمع ${fmt(cp.noSend.reduce((a, v) => a + v.lines.reduce((b, l) => b + l.amt, 0), 0))} ریال).`));
+  } else {
+    const cok = cp.list.filter(v => v.ok && v.nums), nl = cp.list.reduce((a, v) => a + v.lines.length, 0);
+    s3.append(h('div', { class: 'summary' }, h('span', {}, `${cok.length} از ${cp.list.length} فاکتور آماده`), h('span', {}, `${nl} قلم`),
+      h('span', {}, `جمع ${fmt(cok.reduce((a, v) => a + v.lines.reduce((b, l) => b + l.jam - l.disc, 0), 0))} ریال`),
+      h('button', { class: 'primary', disabled: !cok.length || undefined, onclick: () => morghZip('comp', c) }, `⬇ دانلود فاکتورهای این شرکت (ZIP)`)));
+    const tb = h('tbody');
+    for (const v of cp.list) {
+      const tot = v.lines.reduce((a, l) => a + l.jam - l.disc, 0), n = v.lines.length;
+      v.lines.forEach((l, i) => {
+        const head = i ? [] : [h('td', { rowspan: n }, v.date), h('td', { rowspan: n, class: 'n' }, v.inv)];
+        const tail = i ? [] : [h('td', { rowspan: n, class: 'n' }, h('b', {}, fmt(tot))), h('td', { rowspan: n, class: 'n' }, v.nums ? v.nums.sh : ''),
+          h('td', { rowspan: n, class: 'act' }, v.warn.length ? h('span', { class: 'uw', title: v.warn.join('\n') }, '⚠ ') : null,
+            mBtn('⬇', () => { try { const f = morghCompFile(v); download(f.name, f.xml); } catch (e) { toast(e.message, 1); } }, { title: 'دانلود', disabled: !(v.ok && v.nums) || undefined }),
+            mBtn('✕', () => { mo.cSkip[v.key] = 1; save(); renderMorgh(); }, { title: 'کنار بگذار' }))];
+        tb.append(h('tr', { class: (v.ok ? '' : 'bad') + (i ? '' : ' grp') }, ...head,
+          h('td', {}, l.k ? l.k.name : h('span', { class: 'bad' }, l.item), ' ', h('small', { class: 'muted' }, l.k ? l.k.code : '')),
+          h('td', { class: 'n' }, fmtQ(l.qty)), h('td', { class: 'n' }, fmt(l.fi)), h('td', { class: 'n' }, fmt(l.jam - l.disc)), ...tail));
+      });
+    }
+    if (cp.list.length) s3.append(h('table', { class: 'mt' }, h('thead', {}, h('tr', {}, ...['تاریخ', 'نوید', 'کالای سکان', 'مقدار', 'فی (ریال)', 'مبلغ (ریال)', 'جمع فاکتور', 'فاکتور سکان', ''].map(x => h('th', {}, x)))), tb));
+    else s3.append(h('p', { class: 'muted' }, 'در این بازه فاکتور تازه‌ای نیست.'));
+  }
+  const gone = [...Object.keys(mo.cDone), ...Object.keys(mo.cSkip)].filter(k => k.split('|')[2] === q);
+  if (gone.length) s3.append(h('details', {}, h('summary', {}, `ساخته‌شده یا کنار گذاشته (${gone.length})`),
+    h('table', { class: 'mt' }, h('tbody', {}, ...gone.map(k => { const [inv, d] = k.split('|'); return h('tr', {}, h('td', {}, d), h('td', {}, 'نوید ' + inv),
+      h('td', {}, mo.cDone[k] ? `ساخته شد، فاکتور ${mo.cDone[k].sh}` : 'کنار گذاشته'), h('td', {}, mBtn('↩ برگردان', () => { delete mo.cDone[k]; delete mo.cSkip[k]; save(); renderMorgh(); }))); })))));
+  s3.append(h('p', { class: 'muted' }, 'هر فاکتور نوید یک فاکتور سکان، هر ردیف نوید یک ردیف: وزن و قیمت واقعی نوید، بدون ارزش افزوده، نسیه به شخص انتخاب‌شده. اختلاف چند ریالی فی به‌صورت تخفیف می‌آید.'));
 }
 const fmtToman = x => fmt(+x || 0);
 
