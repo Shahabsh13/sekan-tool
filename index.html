@@ -1688,7 +1688,11 @@ function computeProd() {
   const out = PROD.list.map(it => {
     const date = it.date || PROD.date;
     const rec = Core.pickRecipe(P().prod.recipes, it.name, date);
-    const res = rec ? Core.resolveRecipe(P(), rec) : { ok: false, perr: 'فرمول پیدا نشد', items: [] };
+    let res = rec ? Core.resolveRecipe(P(), rec) : { ok: false, perr: 'فرمول پیدا نشد', items: [] };
+    if (rec && it.as) { // made with this recipe's ingredients, but as the item that was sold
+      const k = P().kala.find(x => x.code == it.as);
+      res = k ? { ...res, product: k, perr: null, ok: res.items.length > 0 && res.items.every(x => !x.err) } : { ...res, product: null, perr: 'کد ' + it.as + ' در لیست کالا نیست', ok: false };
+    }
     if (res.semi && res.semi.yield > 0) it.qty = semiWhole(it.qty, res.semi.yield); // semi-finished: always whole batches
     const o = { it, date, res, ok: res.ok && it.qty > 0 };
     if (o.ok && base) { o.nums = { doc: base.doc + i, buildId: base.build + i, useId: u }; i++; u += res.items.length; }
@@ -1753,7 +1757,7 @@ function prodCard(o) {
       h('small', { class: 'bad' }, res.perr || ''), ' ', h('input', { list: 'dlKala', class: 'pick', placeholder: 'محصول در سکان…', onchange: e => {
         const c = codeOf(e.target.value); if (!c) return; P().prod.prodMap[Core.norm(it.name)] = c; save(); renderProd(); } })),
       res.product ? h('small', { class: 'muted' }, ` (${res.product.code})`) : null,
-      res.rec && res.rec.date ? h('small', { class: 'muted' }, `  فرمول از ${res.rec.date}`) : null, res.semi ? h('span', { class: 'tag' }, 'نیمه‌آماده') : null),
+      res.rec && res.rec.date ? h('small', { class: 'muted' }, `  فرمول از ${res.rec.date}`) : null, it.as ? h('small', { class: 'muted' }, `  با مواد فرمول «${it.name}»`) : null, res.semi ? h('span', { class: 'tag' }, 'نیمه‌آماده') : null),
     res.semi && res.semi.yield > 0
       ? h('label', {}, 'پاتیل ', h('input', { class: 'date pqty', value: Math.round(it.qty / res.semi.yield), onchange: e => { const v = Core.num(e.target.value); if (!(v > 0)) { toast('تعداد نامعتبر', 1); e.target.value = Math.round(it.qty / res.semi.yield); return; } it.qty = semiWhole(Math.ceil(v) * res.semi.yield, res.semi.yield); renderProd(); } }), h('small', { class: 'muted' }, ` = ${fmtQ(it.qty)} گرم`))
       : h('label', {}, 'تعداد ', h('input', { class: 'date pqty', value: it.qty, onchange: e => { const v = Core.num(e.target.value); if (!(v > 0)) { toast('تعداد نامعتبر', 1); e.target.value = it.qty; return; } it.qty = v; renderProd(); } })),
@@ -1823,37 +1827,68 @@ function prodSettings(p) {
 }
 
 // ---- fill production from sales ----
+// The product made must be the SAME Sekan item the sales invoice sells, otherwise the sold item goes negative
+// and another item piles up. So: name first; POS code only if its recipe makes that same Sekan item.
+function saleKalaOf(name) {
+  // same lookup as the sales invoice (Core.groupSales): weights -> saved map -> unique name
+  const p = P(), S = p.sales || {}, n = Core.norm(name);
+  const kByCode = new Map(p.kala.map(k => [k.code, k]));
+  const w = (S.weights || []).find(x => Core.norm(x.pos) === n);
+  if (w) return kByCode.get(+w.code) || null;
+  const mc = S.itemMap && S.itemMap[n];
+  if (mc) return kByCode.get(+mc) || null;
+  const hits = p.kala.filter(k => Core.norm(k.name) === n);
+  return hits.length === 1 ? hits[0] : null;
+}
 function fillFromSales() {
   if (!SALES.rows) return toast('اول اکسل فروش را در تب «فروش» وارد کن', 1);
-  const R = P().prod;
+  const p = P(), R = p.prod;
   if (!R.recipes.length) return toast('هنوز فرمولی وارد نشده', 1);
+  const key = s => Core.norm(s).replace(/ /g, '');
+  // group by name (not POS code): the invoice is built by name, so production must follow the same split
   const agg = new Map();
-  for (const r of SALES.rows) { const k = r.pos || Core.norm(r.item); const a = agg.get(k) || { pos: r.pos, name: r.item, qty: 0 }; a.qty += r.qty; agg.set(k, a); }
+  for (const r of SALES.rows) { const k = key(r.item); const a = agg.get(k) || { pos: r.pos, name: r.item, qty: 0 }; a.qty += r.qty; agg.set(k, a); }
   const byPos = new Map(); for (const r of R.recipes) if (r.pos) byPos.set(String(r.pos), r.name);
-  const names = recipeNames(), byName = new Map(names.map(n => [Core.norm(n), n]));
+  const names = recipeNames(), byName = new Map(names.map(n => [key(n), n]));
+  const prodOf = rn => { const rec = Core.pickRecipe(R.recipes, rn, SALES.date); return rec ? Core.resolveKala(p, rec.name, rec.code, R.prodMap).k : null; };
   const list = new Map(), unmatched = [];
   for (const a of agg.values()) {
     const m = R.salesMap[Core.norm(a.name)];
     if (m === '-') continue;
-    const rn = (m && byName.get(Core.norm(m))) || (a.pos && byPos.get(a.pos)) || byName.get(Core.norm(a.name));
+    const sk = saleKalaOf(a.name);
+    let rn = null, as = null;
+    if (m && byName.get(key(m))) {
+      // user linked it to another recipe: use that recipe's ingredients, but build the item that was SOLD
+      rn = byName.get(key(m));
+      const pk = prodOf(rn);
+      if (sk && (!pk || pk.code !== sk.code)) as = sk.code;
+    } else if (byName.get(key(a.name))) {
+      rn = byName.get(key(a.name));
+    } else if (a.pos && byPos.get(a.pos)) {
+      const cand = byPos.get(a.pos), pk = prodOf(cand);
+      if (pk && sk && pk.code === sk.code) rn = cand;
+      else { unmatched.push({ ...a, hint: `کد صندوق ${a.pos} در فرمول‌ها مال «${cand}» است، ولی این کالا در فاکتور فروش «${sk ? sk.name : a.name}» ثبت می‌شود؛ خودکار وصل نشد` }); continue; }
+    }
     if (!rn) { unmatched.push(a); continue; }
-    list.set(rn, (list.get(rn) || 0) + a.qty);
+    const lk = rn + '|' + (as || '');
+    const cur = list.get(lk) || { name: rn, as, qty: 0, from: [] };
+    cur.qty += a.qty; cur.from.push(a.name); list.set(lk, cur);
   }
   if (PROD.list.length && !PROD.fromSales && !confirm('لیست تولید فعلی با فروش جایگزین شود؟')) return;
-  PROD.list = [...list].map(([name, qty]) => ({ name, qty: +qty.toFixed(3), date: '' }));
+  PROD.list = [...list.values()].map(x => ({ name: x.name, as: x.as || undefined, qty: +x.qty.toFixed(3), date: '' }));
   PROD.unmatched = unmatched; PROD.fromSales = true;
   PROD.date = SALES.date; $('#prodDate').value = PROD.date;
-  renderProd(); toast(`${PROD.list.length} محصول از فروش اضافه شد`);
+  renderProd(); toast(`${PROD.list.length} محصول از فروش اضافه شد` + (unmatched.length ? ` · ${unmatched.length} کالا نیاز به بررسی (کادر زرد)` : ''));
 }
 function unmatchedCard() {
   const R = P().prod, names = recipeNames();
   if (!PROD.unmatched || !PROD.unmatched.length) return null;
   return h('div', { class: 'warn' }, h('b', {}, `${PROD.unmatched.length} کالای فروخته‌شده فرمول ندارد:`),
     h('table', { class: 'lst' }, h('tbody', {}, ...PROD.unmatched.map(a => h('tr', {},
-      h('td', {}, a.name, ' ', h('small', { class: 'muted' }, `× ${fmtQ(a.qty)}`)),
+      h('td', {}, a.name, ' ', h('small', { class: 'muted' }, `× ${fmtQ(a.qty)}`), a.hint ? h('div', {}, h('small', { class: 'bad' }, '⚠ ' + a.hint)) : null),
       h('td', {}, h('button', { onclick: () => { R.salesMap[Core.norm(a.name)] = '-'; save(); PROD.unmatched = PROD.unmatched.filter(x => x !== a); renderProd(); renderSettings(); } }, 'تولید ندارد')),
-      h('td', {}, h('select', { onchange: e => { if (!e.target.value) return; R.salesMap[Core.norm(a.name)] = e.target.value; save(); PROD.fromSales = true; fillFromSales(); renderSettings(); } },
-        h('option', { value: '' }, '— با فرمول دیگری تولید می‌شود —'), ...names.map(n => h('option', { value: n }, n)))),
+      h('td', {}, h('select', { title: 'مواد همان فرمول مصرف می‌شود، ولی خود کالای فروخته‌شده ساخته می‌شود', onchange: e => { if (!e.target.value) return; R.salesMap[Core.norm(a.name)] = e.target.value; save(); PROD.fromSales = true; fillFromSales(); renderSettings(); } },
+        h('option', { value: '' }, '— با مواد فرمول دیگری ساخته می‌شود —'), ...names.map(n => h('option', { value: n }, n)))),
       h('td', {}, h('button', { onclick: () => openRecipes({ newName: a.name }) }, '+ فرمول جدید'))
     )))));
 }
