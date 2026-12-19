@@ -894,7 +894,7 @@ const Iron = (() => {
   const fA = x => { const i = String(Math.trunc(x)); return i + '.' + '0'.repeat(Math.max(0, 27 - i.length)); };
   const p2 = n => String(n).padStart(2, '0');
   const WD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-  function dateFactor(g) { const d = new Date(Date.UTC(g[0], g[1] - 1, g[2])); return `${WD[d.getUTCDay()]} ${g[0]}-${p2(g[1])}-${p2(g[2])} 12:00 AM (UTC+03:30)`; }
+  function dateFactor(g) { return `${g[0]}-${p2(g[1])}-${p2(g[2])}T00:00:00+03:30`; } // Sekan's own format
   // lines: [{code,name,qty,fi,unit1,unit2,ratio}], nums {doc,sh,havale,mabna,aghlamid}, o {custBid,custName,vatBid,vat,unitId,babat}, g gregorian
   function build(lines, nums, o, g) {
     const sv = C().setv, t = T(), out = [t.I_SCHEMA, '\r\n'];
@@ -969,7 +969,7 @@ const Morgh = (() => {
   // ---- Foxml (same layout as Sekan's own morgh sample: no VAT, discount on the line) ----
   const f5 = x => Number(x).toFixed(5), f10 = x => Number(x).toFixed(10);
   const p2 = n => String(n).padStart(2, '0'), WD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-  function dateFactor(g) { const d = new Date(Date.UTC(g[0], g[1] - 1, g[2])); return `${WD[d.getUTCDay()]} ${g[0]}-${p2(g[1])}-${p2(g[2])} 12:00 AM (UTC+03:30)`; }
+  function dateFactor(g) { return `${g[0]}-${p2(g[1])}-${p2(g[2])}T00:00:00+03:30`; } // Sekan's own format
   // lines [{code,name,unit1,unitId,qty,fi,disc}], nums {doc,sh,havale,mabna,aghlamid}, o {custBid,custName,babat}, g gregorian
   function build(lines, nums, o, g) {
     const sv = C().setv, t = T(), out = [t.M_SCHEMA, '\r\n'];
