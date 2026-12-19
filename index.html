@@ -657,7 +657,7 @@ if (typeof module !== 'undefined') module.exports = Core;
 const Stmt = (() => {
   const N = s => (typeof Core !== 'undefined' ? Core : require('./core.js')).norm(s);
   const C = () => (typeof Core !== 'undefined' ? Core : require('./core.js'));
-  const CATS = { sale: 'فروش', company: 'شرکت', shaparak: 'شاپرک', loan: 'وام', personal: 'شخصی', fee: 'کارمزد', out: 'برداشت', review: 'بررسی' };
+  const CATS = { sale: 'فروش', small: 'زیر حداقل', company: 'شرکت', shaparak: 'شاپرک', loan: 'وام', personal: 'شخصی', fee: 'کارمزد', out: 'برداشت', review: 'بررسی' };
   const DEF_RULES = {
     shaparak: ['شاپرک', 'پایانه', 'پوز', 'تجمیعی'],
     loan: ['وام', 'تسهیلات', 'قسط', 'اعطای', 'سود سپرده'],
@@ -2482,15 +2482,16 @@ function morghTable() { const mo = MO(); return Morgh.dailyPrices(mo.navid, mo.i
 function morghKala() { const mo = MO(); return P().kala.find(k => k.code == mo.code) || null; }
 function morghDeposits() {
   morghOwnFix();
-  const mo = MO(), th = (+mo.heldToman || 0) * 10, mn = (+mo.minToman || 0) * 10;
+  if (smallFix()) save();
+  const mo = MO(), th = (+mo.heldToman || 0) * 10;
   const all = B().tx.filter(t => t.dir === 'in' && t.cat === 'sale').sort((x, y) => (x.date + x.time < y.date + y.time ? -1 : 1));
   const inv = [], held = [], gone = [], small = [];
   for (const t of all) {
     if (mo.done[t.id] || mo.skip[t.id]) gone.push(t);
-    else if (mn && t.amount < mn && !mo.force[t.id]) small.push(t);
     else if (th && t.amount >= th && !mo.force[t.id]) held.push(t);
     else inv.push(t);
   }
+  for (const t of B().tx) if (t.dir === 'in' && t.cat === 'small' && !mo.done[t.id] && !mo.skip[t.id]) small.push(t);
   return { inv, held, gone, all, small };
 }
 function morghNums(n, start) {
@@ -2663,7 +2664,7 @@ function morghDepTab(el, r) {
   if (r.small.length) s2.append(h('details', { class: 'sec' },
     h('summary', {}, `🔽 زیر ${fmtToman(mo.minToman)} تومان، فاکتور نمی‌شود (${r.small.length}، جمع ${fmt(r.small.reduce((a, t) => a + t.amount, 0))} ریال)`),
     h('table', { class: 'mt' }, h('tbody', {}, ...r.small.map(t => h('tr', {}, h('td', {}, t.date), h('td', {}, t.bank), h('td', { class: 'n' }, fmt(t.amount)), h('td', {}, t.who || ''), h('td', { class: 'muted ds' }, t.desc.slice(0, 80)),
-      h('td', {}, mBtn('➕ فاکتور کن', () => { mo.force[t.id] = 1; save(); renderMorgh(); }))))))));
+      h('td', {}, mBtn('➕ فاکتور کن', () => { t.cat = 'sale'; t.manual = true; t.why = 'دستی'; save(); renderMorgh(); }))))))));
   const kn = morghKala();
   const tb = h('tbody');
   r.invs.forEach((v, i) => { const t = v.t;
@@ -2984,7 +2985,7 @@ function newBank() {
   return { key: '', model: 'gemini-2.5-flash', mask: 18, owner: '', rules: JSON.parse(JSON.stringify(Stmt.DEF_RULES)), people: {}, tx: [] };
 }
 const B = () => { const p = P(); if (!p.bank) p.bank = newBank(); else { const d = newBank(); for (const k in d) if (!(k in p.bank)) p.bank[k] = d[k]; } if (!p.bank.rules || Array.isArray(p.bank.rules)) p.bank.rules = JSON.parse(JSON.stringify(Stmt.DEF_RULES)); return p.bank; };
-const CAT_COL = { sale: '#1b8a4b', company: '#1b5e8a', shaparak: '#8a6d1b', loan: '#7a3db8', personal: '#b8443d', fee: '#888', out: '#555', review: '#d07a00' };
+const CAT_COL = { sale: '#1b8a4b', small: '#6c8a1b', company: '#1b5e8a', shaparak: '#8a6d1b', loan: '#7a3db8', personal: '#b8443d', fee: '#888', out: '#555', review: '#d07a00' };
 function morghOwnFix() { // family accounts are always personal in morgh (overrides learned people / manual sale)
   const b = B(); if (P().type !== 'morgh' || b.morghOwn >= 2) return;
   const own = Stmt.MORGH_OWN.map(Core.norm), hit = t => own.some(w => (t.who || '').includes(w) || (t.desc || '').includes(w));
@@ -2993,7 +2994,15 @@ function morghOwnFix() { // family accounts are always personal in morgh (overri
   for (const t of b.tx) if (t.manual && hit(t)) delete t.manual;
   b.morghOwn = 2; reclass(); save();
 }
-function reclass() { const b = B(), own = P().type === 'morgh' ? '' : b.owner; for (const t of b.tx) t.cat = Stmt.classify(t, b.rules, b.people, own); } // morgh: same surname is not personal (e.g. رضا یزدانی is a customer); family accounts are listed in MORGH_OWN
+function reclass() { const b = B(), own = P().type === 'morgh' ? '' : b.owner; for (const t of b.tx) t.cat = Stmt.classify(t, b.rules, b.people, own); smallFix(); }
+// morgh: incoming sale deposits under the minimum get their own category «زیر حداقل» (manual choices are kept)
+function smallFix() {
+  const b = B(), minR = P().type === 'morgh' ? (+MO().minToman || 0) * 10 : 0; let ch = false;
+  for (const t of b.tx) { if (t.manual || t.dir !== 'in') continue;
+    if (t.cat === 'sale' && minR && t.amount < minR) { t.cat = 'small'; t.why = 'زیر حداقل'; ch = true; }
+    else if (t.cat === 'small' && !(minR && t.amount < minR)) { t.cat = 'sale'; ch = true; } }
+  return ch;
+} // morgh: same surname is not personal (e.g. رضا یزدانی is a customer); family accounts are listed in MORGH_OWN
 function addTx(list) {
   const b = B(), have = new Set(b.tx.map(t => t.id)); let n = 0;
   for (const t of list) { if (have.has(t.id)) continue; have.add(t.id); b.tx.push(t); n++; }
@@ -3112,9 +3121,9 @@ function renderBank() {
   for (const t of b.tx) { sum[t.cat] = (sum[t.cat] || 0) + t.amount; cnt[t.cat] = (cnt[t.cat] || 0) + 1; }
   const banks = [...new Set(b.tx.map(t => t.bank))];
   const pill = (k, l) => h('button', { class: 'stab' + (F.cat === k ? ' on' : ''), onclick: () => { F.cat = k; renderBank(); } }, l);
-  const minR = P().type === 'morgh' ? (+MO().minToman || 0) * 10 : 0, isSmall = t => minR && t.dir === 'in' && t.cat === 'sale' && t.amount < minR;
-  const nSmall = minR ? b.tx.filter(isSmall).length : 0;
-  const list = b.tx.filter(t => (F.cat === 'all' || (F.cat === 'in' ? t.dir === 'in' : F.cat === 'small' ? isSmall(t) : t.cat === F.cat)) && (!F.bank || t.bank === F.bank) && (!F.q || (t.desc + ' ' + t.who).includes(Core.norm(F.q))));
+  if (smallFix()) save();
+  const nSmall = b.tx.filter(t => t.cat === 'small').length;
+  const list = b.tx.filter(t => (F.cat === 'all' || (F.cat === 'in' ? t.dir === 'in' : t.cat === F.cat)) && (!F.bank || t.bank === F.bank) && (!F.q || (t.desc + ' ' + t.who).includes(Core.norm(F.q))));
   const tb = h('tbody');
   for (const t of list) tb.append(h('tr', { class: t.cat === 'sale' ? '' : 'off' },
     h('td', {}, t.date), h('td', { class: 'muted' }, t.time.slice(0, 5)), h('td', {}, t.bank), h('td', {}, t.kind),
@@ -3128,7 +3137,7 @@ function renderBank() {
   const sel = list.filter(t => t.cat === 'sale');
   el.append(h('section', { class: 'sec' }, h('h3', {}, `۲. بازبینی (${b.tx.length} تراکنش، ${b.tx[0].date} تا ${b.tx[b.tx.length - 1].date})`),
     h('div', { class: 'chips' }, ...Object.keys(Stmt.CATS).filter(k => cnt[k]).map(k => h('span', { class: 'chip', style: 'border-color:' + CAT_COL[k] }, `${Stmt.CATS[k]}: ${cnt[k]} ردیف، ${money(sum[k])}`))),
-    h('div', { class: 'subtabs' }, pill('in', 'همه واریزی‌ها'), pill('sale', 'فروش'), P().type === 'morgh' ? pill('company', 'شرکت') : null, minR ? pill('small', `زیر حداقل (${nSmall})`) : null, pill('review', 'بررسی'), pill('personal', 'شخصی'), pill('loan', 'وام'), pill('shaparak', 'شاپرک'), pill('all', 'همه (با برداشت)')),
+    h('div', { class: 'subtabs' }, pill('in', 'همه واریزی‌ها'), pill('sale', 'فروش'), P().type === 'morgh' ? pill('company', 'شرکت') : null, P().type === 'morgh' ? pill('small', `زیر حداقل (${nSmall})`) : null, pill('review', 'بررسی'), pill('personal', 'شخصی'), pill('loan', 'وام'), pill('shaparak', 'شاپرک'), pill('all', 'همه (با برداشت)')),
     h('div', { class: 'row' },
       banks.length > 1 ? h('select', { onchange: e => { F.bank = e.target.value; renderBank(); } }, h('option', { value: '' }, 'همه بانک‌ها'), ...banks.map(x => h('option', { value: x, selected: x === F.bank }, x))) : null,
       h('input', { placeholder: 'جستجو در شرح/اسم', value: F.q, onchange: e => { F.q = e.target.value.trim(); renderBank(); } }),
