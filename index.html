@@ -2679,6 +2679,7 @@ function morghDepTab(el, r) {
   });
   if (r.invs.length) s2.append(h('table', { class: 'mt' }, h('thead', {}, h('tr', {}, ...['#', 'تاریخ', 'بانک', 'واریزکننده', 'واریزی (ریال)', 'وزن (کیلو)', 'فی (ریال)', 'تخفیف', 'فاکتور', ''].map(x => h('th', {}, x)))), tb));
   if (r.gone.length) s2.append(h('details', {}, h('summary', {}, `ساخته‌شده یا کنار گذاشته (${r.gone.length})`),
+    h('div', { class: 'row' }, h('button', { onclick: () => { if (!confirm(`همه ${r.gone.length} واریزی به لیست فاکتور برگردند؟`)) return; for (const t of r.gone) { delete mo.done[t.id]; delete mo.skip[t.id]; } save(); renderMorgh(); toast('برگشتند'); } }, '↩ برگرداندن همه')),
     h('table', { class: 'mt' }, h('tbody', {}, ...r.gone.map(t => h('tr', {}, h('td', {}, t.date), h('td', {}, t.bank), h('td', { class: 'n' }, fmt(t.amount)),
       h('td', {}, mo.done[t.id] ? `ساخته شد، فاکتور ${mo.done[t.id].sh}` : 'کنار گذاشته'),
       h('td', {}, mBtn('↩ برگردان', () => { delete mo.done[t.id]; delete mo.skip[t.id]; save(); renderMorgh(); }))))))));
@@ -2739,6 +2740,7 @@ function morghCompTab(el, r, comps, all) {
   }
   const gone = [...Object.keys(mo.cDone), ...Object.keys(mo.cSkip)].filter(k => k.split('|')[2] === q);
   if (gone.length) s3.append(h('details', {}, h('summary', {}, `ساخته‌شده یا کنار گذاشته (${gone.length})`),
+    h('div', { class: 'row' }, h('button', { onclick: () => { if (!confirm(`همه ${gone.length} فاکتور به لیست برگردند؟`)) return; for (const k of gone) { delete mo.cDone[k]; delete mo.cSkip[k]; } save(); renderMorgh(); toast('برگشتند'); } }, '↩ برگرداندن همه')),
     h('table', { class: 'mt' }, h('tbody', {}, ...gone.map(k => { const [inv, d] = k.split('|'); return h('tr', {}, h('td', {}, d), h('td', {}, 'نوید ' + inv),
       h('td', {}, mo.cDone[k] ? `ساخته شد، فاکتور ${mo.cDone[k].sh}` : 'کنار گذاشته'), h('td', {}, mBtn('↩ برگردان', () => { delete mo.cDone[k]; delete mo.cSkip[k]; save(); renderMorgh(); }))); })))));
   s3.append(h('p', { class: 'muted' }, 'هر فاکتور نوید یک فاکتور سکان، هر ردیف نوید یک ردیف: وزن و قیمت واقعی نوید، بدون ارزش افزوده، نسیه به شخص انتخاب‌شده. اختلاف چند ریالی فی به‌صورت تخفیف می‌آید.'));
