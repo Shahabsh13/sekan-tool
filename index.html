@@ -3112,7 +3112,9 @@ function renderBank() {
   for (const t of b.tx) { sum[t.cat] = (sum[t.cat] || 0) + t.amount; cnt[t.cat] = (cnt[t.cat] || 0) + 1; }
   const banks = [...new Set(b.tx.map(t => t.bank))];
   const pill = (k, l) => h('button', { class: 'stab' + (F.cat === k ? ' on' : ''), onclick: () => { F.cat = k; renderBank(); } }, l);
-  const list = b.tx.filter(t => (F.cat === 'all' || (F.cat === 'in' ? t.dir === 'in' : t.cat === F.cat)) && (!F.bank || t.bank === F.bank) && (!F.q || (t.desc + ' ' + t.who).includes(Core.norm(F.q))));
+  const minR = P().type === 'morgh' ? (+MO().minToman || 0) * 10 : 0, isSmall = t => minR && t.dir === 'in' && t.cat === 'sale' && t.amount < minR;
+  const nSmall = minR ? b.tx.filter(isSmall).length : 0;
+  const list = b.tx.filter(t => (F.cat === 'all' || (F.cat === 'in' ? t.dir === 'in' : F.cat === 'small' ? isSmall(t) : t.cat === F.cat)) && (!F.bank || t.bank === F.bank) && (!F.q || (t.desc + ' ' + t.who).includes(Core.norm(F.q))));
   const tb = h('tbody');
   for (const t of list) tb.append(h('tr', { class: t.cat === 'sale' ? '' : 'off' },
     h('td', {}, t.date), h('td', { class: 'muted' }, t.time.slice(0, 5)), h('td', {}, t.bank), h('td', {}, t.kind),
@@ -3126,7 +3128,7 @@ function renderBank() {
   const sel = list.filter(t => t.cat === 'sale');
   el.append(h('section', { class: 'sec' }, h('h3', {}, `۲. بازبینی (${b.tx.length} تراکنش، ${b.tx[0].date} تا ${b.tx[b.tx.length - 1].date})`),
     h('div', { class: 'chips' }, ...Object.keys(Stmt.CATS).filter(k => cnt[k]).map(k => h('span', { class: 'chip', style: 'border-color:' + CAT_COL[k] }, `${Stmt.CATS[k]}: ${cnt[k]} ردیف، ${money(sum[k])}`))),
-    h('div', { class: 'subtabs' }, pill('in', 'همه واریزی‌ها'), pill('sale', 'فروش'), P().type === 'morgh' ? pill('company', 'شرکت') : null, pill('review', 'بررسی'), pill('personal', 'شخصی'), pill('loan', 'وام'), pill('shaparak', 'شاپرک'), pill('all', 'همه (با برداشت)')),
+    h('div', { class: 'subtabs' }, pill('in', 'همه واریزی‌ها'), pill('sale', 'فروش'), P().type === 'morgh' ? pill('company', 'شرکت') : null, minR ? pill('small', `زیر حداقل (${nSmall})`) : null, pill('review', 'بررسی'), pill('personal', 'شخصی'), pill('loan', 'وام'), pill('shaparak', 'شاپرک'), pill('all', 'همه (با برداشت)')),
     h('div', { class: 'row' },
       banks.length > 1 ? h('select', { onchange: e => { F.bank = e.target.value; renderBank(); } }, h('option', { value: '' }, 'همه بانک‌ها'), ...banks.map(x => h('option', { value: x, selected: x === F.bank }, x))) : null,
       h('input', { placeholder: 'جستجو در شرح/اسم', value: F.q, onchange: e => { F.q = e.target.value.trim(); renderBank(); } }),
