@@ -2442,7 +2442,7 @@ const MORGH_AUTO = {
   items: [['قلوه گاه گوساله', 7208], ['قلوه گاه گوسفندی', 7208], ['گوشت گردن گوساله', 7208], ['گردن گوساله', 7208], ['سردست گوساله', 7214]]
 };
 function newMorgh() {
-  return { navid: [], navidName: '', item: 'مرغ گرم بسته بندی', code: 7020, custBid: 7091, custName: 'متفرقه', babat: 'نودهی', heldToman: 100000000, unitId: 1,
+  return { navid: [], navidName: '', item: 'مرغ گرم بسته بندی', code: 7020, custBid: 7091, custName: 'متفرقه', babat: 'نودهی', heldToman: 100000000, minToman: 800000, unitId: 1,
     force: {}, skip: {}, done: {}, comps: [], custMap: {}, itemMap: {}, cFrom: '', cTo: '', cDone: {}, cSkip: {}, cNoSend: {}, cIgnore: [], auto: {} };
 }
 const MO = () => { const p = P(); if (!p.morgh) p.morgh = newMorgh(); else { const d = newMorgh(); for (const k in d) if (!(k in p.morgh)) p.morgh[k] = d[k]; } return p.morgh; };
@@ -2482,15 +2482,16 @@ function morghTable() { const mo = MO(); return Morgh.dailyPrices(mo.navid, mo.i
 function morghKala() { const mo = MO(); return P().kala.find(k => k.code == mo.code) || null; }
 function morghDeposits() {
   morghOwnFix();
-  const mo = MO(), th = (+mo.heldToman || 0) * 10;
+  const mo = MO(), th = (+mo.heldToman || 0) * 10, mn = (+mo.minToman || 0) * 10;
   const all = B().tx.filter(t => t.dir === 'in' && t.cat === 'sale').sort((x, y) => (x.date + x.time < y.date + y.time ? -1 : 1));
-  const inv = [], held = [], gone = [];
+  const inv = [], held = [], gone = [], small = [];
   for (const t of all) {
     if (mo.done[t.id] || mo.skip[t.id]) gone.push(t);
+    else if (mn && t.amount < mn && !mo.force[t.id]) small.push(t);
     else if (th && t.amount >= th && !mo.force[t.id]) held.push(t);
     else inv.push(t);
   }
-  return { inv, held, gone, all };
+  return { inv, held, gone, all, small };
 }
 function morghNums(n, start) {
   const base = start || nextNums(); if (!base) return { list: [], end: null };
@@ -2512,7 +2513,7 @@ function morghPlan() {
   });
   const ok = invs.filter(v => v.ok), nn = morghNums(ok.map(() => 1));
   ok.forEach((v, i) => { v.nums = nn.list[i]; });
-  return { invs, held: d.held, gone: d.gone, all: d.all, end: nn.end, tb };
+  return { invs, held: d.held, gone: d.gone, all: d.all, small: d.small, end: nn.end, tb };
 }
 function morghRange() { // company invoice range: user value, else the bank statement's own dates
   const mo = MO(), ds = B().tx.map(t => t.date).filter(Boolean).sort();
@@ -2612,7 +2613,7 @@ function renderMorgh() {
   const nx = p.sales.next;
   top.append(h('details', { class: 'sec', open: MOR.set || undefined, ontoggle: e => { MOR.set = e.target.open; } }, h('summary', {}, '⚙️ تنظیمات فاکتور مرغ'),
     h('div', { class: 'row' }, tf('کالای نوید (قیمت روز)', 'item', ''), tf('کد کالای سکان', 'code'), tf('اسم مشتری واریزی‌ها', 'custName', ''), tf('کد مشتری', 'custBid'), tf('بابت', 'babat')),
-    h('div', { class: 'row' }, tf('واریزی از این مبلغ به بالا نگه داشته شود (تومان)', 'heldToman', ''), tf('شناسه واحد کیلوگرم', 'unitId')),
+    h('div', { class: 'row' }, tf('واریزی از این مبلغ به بالا نگه داشته شود (تومان)', 'heldToman', ''), tf('واریزی کمتر از این مبلغ فاکتور نشود (تومان)', 'minToman', ''), tf('شناسه واحد کیلوگرم', 'unitId')),
     h('div', { class: 'row' }, ...[['doc', 'سند'], ['sh', 'فاکتور'], ['havale', 'حواله'], ['mabna', 'مبنا'], ['aghlamid', 'ردیف اقلام']]
       .map(([k, l]) => field(l, () => nx[k], v => { nx[k] = Core.digits(v); }, { cls: 'sm', after: renderMorgh, ph: String(sekanSalesNext()[k] ?? '') }))),
     h('p', { class: 'muted' }, 'شماره‌ها از سکان خوانده می‌شود؛ اینجا فقط اگر خواستی بالاتر شروع شود پر کن.'),
@@ -2653,11 +2654,15 @@ function morghDepTab(el, r) {
   const sum = ok.reduce((a, v) => a + v.t.amount, 0), kg = ok.reduce((a, v) => a + v.line.qty, 0);
   s2.append(h('div', { class: 'summary' }, h('span', {}, `${ok.length} فاکتور`), h('span', {}, `جمع ${fmt(sum)} ریال`), h('span', {}, `${fmtQ(Math.round(kg * 100) / 100)} کیلو`),
     bad.length ? h('span', { class: 'bad' }, `${bad.length} ایراددار`) : null,
-    r.held.length ? h('span', { class: 'muted' }, `${r.held.length} نگه‌داشته`) : null, r.gone.length ? h('span', { class: 'muted' }, `${r.gone.length} ساخته‌شده/کنار گذاشته`) : null,
+    r.held.length ? h('span', { class: 'muted' }, `${r.held.length} نگه‌داشته`) : null, r.small.length ? h('span', { class: 'muted' }, `${r.small.length} زیر حداقل`) : null, r.gone.length ? h('span', { class: 'muted' }, `${r.gone.length} ساخته‌شده/کنار گذاشته`) : null,
     h('button', { class: 'primary', disabled: !ok.length || undefined, onclick: () => morghZip('dep') }, '⬇ دانلود همه (ZIP)')));
   if (r.held.length) s2.append(h('details', { class: 'sec', open: MOR.held || undefined, ontoggle: e => { MOR.held = e.target.open; } },
     h('summary', {}, `⏸ نگه‌داشته: ${fmtToman(mo.heldToman)} تومان و بالاتر (${r.held.length}، جمع ${fmt(r.held.reduce((a, t) => a + t.amount, 0))} ریال)`),
     h('table', { class: 'mt' }, h('tbody', {}, ...r.held.map(t => h('tr', {}, h('td', {}, t.date), h('td', {}, t.bank), h('td', { class: 'n' }, fmt(t.amount)), h('td', {}, t.who || ''), h('td', { class: 'muted ds' }, t.desc.slice(0, 80)),
+      h('td', {}, mBtn('➕ فاکتور کن', () => { mo.force[t.id] = 1; save(); renderMorgh(); }))))))));
+  if (r.small.length) s2.append(h('details', { class: 'sec' },
+    h('summary', {}, `🔽 زیر ${fmtToman(mo.minToman)} تومان، فاکتور نمی‌شود (${r.small.length}، جمع ${fmt(r.small.reduce((a, t) => a + t.amount, 0))} ریال)`),
+    h('table', { class: 'mt' }, h('tbody', {}, ...r.small.map(t => h('tr', {}, h('td', {}, t.date), h('td', {}, t.bank), h('td', { class: 'n' }, fmt(t.amount)), h('td', {}, t.who || ''), h('td', { class: 'muted ds' }, t.desc.slice(0, 80)),
       h('td', {}, mBtn('➕ فاکتور کن', () => { mo.force[t.id] = 1; save(); renderMorgh(); }))))))));
   const kn = morghKala();
   const tb = h('tbody');
