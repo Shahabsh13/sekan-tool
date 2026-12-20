@@ -1341,6 +1341,7 @@ if (!DB.v2) {
 }
 if (!Object.keys(DB.profiles).length) { DB.profiles = { p1: Object.assign(newProfile('بدون دفتر'), { placeholder: true }) }; DB.active = 'p1'; }
 if (!DB.profiles[DB.active]) DB.active = Object.keys(DB.profiles)[0];
+const filePrefix = (p = P()) => p.sekanDb || p.prefix || p.name; // Sekan lists only <db>_<form>_*.Foxml
 const normProfile = d => { const p = Object.assign(newProfile(d.name || d.sekanDb || 'بدون نام'), d); p.prod = Object.assign(newProd(), d.prod || {}); if (p.sales) { p.sales.units = Object.assign({}, newProfile('').sales.units, p.sales.units || {}); if (!Array.isArray(p.sales.expenseCusts)) p.sales.expenseCusts = ['قهوه و نبات پرسنلی']; } return p; };
 for (const k of Object.keys(DB.profiles)) DB.profiles[k] = normProfile(DB.profiles[k]);
 const dbJson = o => JSON.stringify(o, (k, v) => k.startsWith('_') ? undefined : v);
@@ -1550,7 +1551,7 @@ function buildFile(g) {
   if (g.cash && !S.cashBid) throw new Error('کد حساب صندوق در تنظیمات خالی است');
   const nums = { ...g.nums, dte: Core.sekanDte(d.g), access: Core.nowStamp() };
   const r = Core.buildSale(g.lines, g.name, g.bid, nums, g.cash ? S.cashBid : null, g.cash ? S.babat : '');
-  return { name: `${safe(prof.prefix || prof.name)}_FactorFrosh_${safe(Core.jLabel(d.j))}_${safe(g.isWalkin ? 'بدون اشتراک' : g.name)}.Foxml`, xml: r.xml };
+  return { name: `${safe(filePrefix(prof))}_FactorFrosh_${safe(Core.jLabel(d.j))}_${safe(g.isWalkin ? 'بدون اشتراک' : g.name)}.Foxml`, xml: r.xml };
 }
 function kalaOptions() {
   let dl = $('#dlKala');
@@ -1630,7 +1631,7 @@ async function downloadAll() {
     const zip = new JSZip(); let first;
     for (const g of ready) { const f = buildFile(g); zip.file(f.name, f.xml); first = first || Core.parseJ(g.date); }
     const blob = await zip.generateAsync({ type: 'blob' });
-    download(`${safe(P().prefix || P().name)}_فروش_${safe(Core.jLabel(first.j))}.zip`, blob);
+    download(`${safe(filePrefix())}_فروش_${safe(Core.jLabel(first.j))}.zip`, blob);
     if (SALES.end && confirm('شماره‌های شروع برای دفعه بعد جلو برود؟\n' + `سند ${SALES.end.doc} · فاکتور ${SALES.end.sh} · حواله ${SALES.end.havale} · مبنا ${SALES.end.mabna} · ردیف ${SALES.end.aghlamid}`)) {
       Object.assign(P().sales.next, SALES.end); save(); toast('شماره‌ها به‌روز شد'); renderSettings();
     }
@@ -2025,7 +2026,7 @@ function computeProd() {
 function prodFile(o) {
   const d = Core.parseJ(o.date); if (!d) throw new Error('تاریخ نامعتبر');
   const xml = Core.buildProd(o.res, o.it.qty, { ...o.nums, access: Core.nowStamp() }, d.g, P().prod.perUnit !== false);
-  return { name: `${safe(P().prefix || P().name)}_MixBuildFrmBuild1_${safe(Core.jLabel(d.j))}_${safe(o.res.product.name)}_${o.it.qty}.Foxml`, xml };
+  return { name: `${safe(filePrefix())}_MixBuildFrmBuild1_${safe(Core.jLabel(d.j))}_${safe(o.res.product.name)}_${o.it.qty}.Foxml`, xml };
 }
 function renderProd() {
   const root = $('#prodBody'); if (!root) return; root.innerHTML = '';
@@ -2100,7 +2101,7 @@ async function prodZip() {
     const zip = new JSZip();
     for (const o of ready) { const f = prodFile(o); zip.file(f.name, f.xml); }
     const d = Core.parseJ(ready[0].date);
-    download(`${safe(P().prefix || P().name)}_تولید_${safe(Core.jLabel(d.j))}.zip`, await zip.generateAsync({ type: 'blob' }));
+    download(`${safe(filePrefix())}_تولید_${safe(Core.jLabel(d.j))}.zip`, await zip.generateAsync({ type: 'blob' }));
     if (PROD.end && confirm('شماره‌های شروع تولید برای دفعه بعد جلو برود؟\n' + `سند ${PROD.end.doc} · ساخت ${PROD.end.build} · مصرف ${PROD.end.use}`)) {
       Object.assign(P().prod.next, PROD.end); save(); toast('شماره‌ها به‌روز شد'); renderSettings();
     }
@@ -2307,12 +2308,12 @@ function ironFile(v) {
   const unitId = (P().sales.units || {})[Core.norm('کیلوگرم')] ?? ir.unitId;
   const r = Iron.build(v.lines.map(l => ({ code: l.k.code, name: l.k.name, qty: l.qty, fi: l.price, unit1: l.k.unit1, unit2: l.k.unit2, ratio: l.k.ratio })), v.nums,
     { custBid: ir.custBid, custName: ir.custName, vatBid: ir.vatBid, vat: +ir.vat, unitId: ir.unitId || unitId, babat: ir.babat }, d.g);
-  return { name: `${safe(P().prefix || P().name)}_FactorFrosh_${v.dep.date.replace(/\//g, '-')}_${v.dep.amount}_${safe(v.dep.bank)}_فاکتور${v.nums.sh}.Foxml`, xml: r.xml };
+  return { name: `${safe(filePrefix())}_FactorFrosh_${v.dep.date.replace(/\//g, '-')}_${v.dep.amount}_${safe(v.dep.bank)}_فاکتور${v.nums.sh}.Foxml`, xml: r.xml };
 }
 async function ironZip(list, end) {
   try {
     const zip = new JSZip(); for (const v of list) { const f = ironFile(v); zip.file(f.name, f.xml); }
-    download(`${safe(P().prefix || P().name)}_فاکتور_واریزی_${list[0].dep.date.replace(/\//g, '-')}_تا_${list[list.length - 1].dep.date.replace(/\//g, '-')}.zip`, await zip.generateAsync({ type: 'blob' }));
+    download(`${safe(filePrefix())}_فاکتور_واریزی_${list[0].dep.date.replace(/\//g, '-')}_تا_${list[list.length - 1].dep.date.replace(/\//g, '-')}.zip`, await zip.generateAsync({ type: 'blob' }));
     if (confirm(`${list.length} فاکتور ساخته شد. این واریزی‌ها «ساخته‌شده» علامت بخورند و شماره‌ها جلو برود؟\nسند ${end.doc} · فاکتور ${end.sh} · حواله ${end.havale} · مبنا ${end.mabna} · ردیف ${end.aghlamid}`)) {
       const ir = IR(), at = Date.now(); for (const v of list) ir.done[v.dep.txid] = { doc: v.nums.doc, sh: v.nums.sh, at, total: v.total };
       Object.assign(P().sales.next, end); save(); renderIron(); toast('ثبت شد');
@@ -2338,7 +2339,7 @@ function ironExcel(res, ir) {
       Math.round(l.qty * l.price), Math.round(l.qty * l.price * ir.vat / 100), i ? '' : v.total, i ? '' : ironVat(v, ir), i ? '' : v.over, i ? '' : v.warn.join('؛ ')]));
   }
   const ws = XLSX.utils.aoa_to_sheet(rows); ws['!views'] = [{ RTL: true }]; const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'فاکتورها');
-  download(`${safe(P().prefix || P().name)}_فاکتورهای_واریزی.xlsx`, new Blob([XLSX.write(wb, { type: 'array', bookType: 'xlsx' })]));
+  download(`${safe(filePrefix())}_فاکتورهای_واریزی.xlsx`, new Blob([XLSX.write(wb, { type: 'array', bookType: 'xlsx' })]));
 }
 function ironPriceTable(res) {
   // prices actually used, per day and item (from Navid; a day without a price uses the last earlier day)
@@ -2447,6 +2448,24 @@ function newMorgh() {
 }
 const MO = () => { const p = P(); if (!p.morgh) p.morgh = newMorgh(); else { const d = newMorgh(); for (const k in d) if (!(k in p.morgh)) p.morgh[k] = d[k]; } return p.morgh; };
 const morghIgnored = c => { const n = Core.norm(c), mo = MO(); return MORGH_AUTO.ignore.some(w => n.includes(Core.norm(w))) || mo.cIgnore.includes(n) || /آقای|خانم/.test(n); };
+function morghResolve() { // codes differ per Sekan book: re-find by name whenever a stored code is not in this book's lists
+  const p = P(), mo = MO(), N = Core.norm; let ch = false;
+  const kOk = c => p.kala.some(k => k.code == c), pOk = c => p.persons.some(x => x.code == c);
+  const kByName = n => { n = N(n); if (!n) return null; const L = p.kala.filter(k => N(k.name) === n); if (L.length) return L[0];
+    const S = p.kala.filter(k => N(k.name).startsWith(n) || N(k.name).includes(n)).sort((a, b) => a.name.length - b.name.length); return S[0] || null; };
+  const pByName = n => { n = N(n); if (!n) return null; return p.persons.find(x => N(x.name) === n) || p.persons.filter(x => N(x.name).includes(n)).sort((a, b) => a.name.length - b.name.length)[0] || null; };
+  if (p.kala.length) {
+    if (!kOk(mo.code)) { const k = kByName(mo.item); if (k) { mo.code = k.code; ch = true; } }
+    for (const [n, c] of Object.entries(mo.itemMap)) if (!kOk(c)) { const a = MORGH_AUTO.items.find(x => N(x[0]) === n); const k = kByName(n) || (a && null); if (k) { mo.itemMap[n] = k.code; ch = true; } }
+  }
+  if (p.persons.length) {
+    if (!pOk(mo.custBid)) { const x = pByName(mo.custName); if (x) { mo.custBid = x.code; ch = true; } }
+    for (const [c, bid] of Object.entries(mo.custMap)) if (!pOk(bid)) {
+      const a = MORGH_AUTO.comps.find(x => c.includes(N(x[0])));
+      const x = (a && (pByName(a[2]) || pByName(a[0]))) || pByName(c); if (x) { mo.custMap[c] = x.code; ch = true; } }
+  }
+  if (ch) save();
+}
 function morghAuto() { // link known companies to Sekan persons, drop excluded ones, preset item mappings
   const mo = MO(); let ch = false;
   const custs = [...new Set(mo.navid.map(r => Core.norm(r.cust)))];
@@ -2460,6 +2479,7 @@ function morghAuto() { // link known companies to Sekan persons, drop excluded o
   }
   for (const [n, code] of MORGH_AUTO.items) { const k = Core.norm(n); if (mo.auto['i:' + k]) continue; if (!mo.itemMap[k]) mo.itemMap[k] = code; mo.auto['i:' + k] = 1; ch = true; }
   if (ch) save();
+  morghResolve();
 }
 function morghPerson(bid) {
   const pr = P().persons.find(x => x.code == bid); if (pr) return pr;
@@ -2542,13 +2562,13 @@ function morghCompPlan(start, only) {
 function morghFile(v) {
   const mo = MO(), d = Core.parseJ(v.t.date);
   const r = Morgh.build([v.line], v.nums, { custBid: mo.custBid, custName: mo.custName, babat: mo.babat }, d.g);
-  return { name: `${safe(P().prefix || P().name)}_FactorFrosh_${v.t.date.replace(/\//g, '-')}_${v.t.amount}_${safe(v.t.bank)}_فاکتور${v.nums.sh}.Foxml`, xml: r.xml };
+  return { name: `${safe(filePrefix())}_FactorFrosh_${v.t.date.replace(/\//g, '-')}_${v.t.amount}_${safe(v.t.bank)}_فاکتور${v.nums.sh}.Foxml`, xml: r.xml };
 }
 function morghCompFile(v) {
   const mo = MO(), d = Core.parseJ(v.date);
   const lines = v.lines.map(l => ({ code: l.k.code, name: l.k.name, unit1: l.k.unit1, unitId: l.k.uid1 || mo.unitId, qty: l.qty, fi: l.fi, disc: l.disc }));
   const r = Morgh.build(lines, v.nums, { custBid: v.person.code, custName: v.person.name, babat: mo.babat }, d.g);
-  return { name: `${safe(P().prefix || P().name)}_FactorFrosh_${v.date.replace(/\//g, '-')}_${safe(v.person.name)}_نوید${v.inv}_فاکتور${v.nums.sh}.Foxml`, xml: r.xml };
+  return { name: `${safe(filePrefix())}_FactorFrosh_${v.date.replace(/\//g, '-')}_${safe(v.person.name)}_نوید${v.inv}_فاکتور${v.nums.sh}.Foxml`, xml: r.xml };
 }
 async function morghZip(kind, only) {
   try {
@@ -2565,7 +2585,7 @@ async function morghZip(kind, only) {
     }
     const zip = new JSZip(); for (const f of files) zip.file(f.name, f.xml);
     const cn = only ? (MO().custMap[Core.norm(only)] ? morghPerson(MO().custMap[Core.norm(only)]).name : only) : 'شرکت';
-    download(`${safe(p.prefix || p.name)}_${kind === 'dep' ? 'فاکتور_واریزی' : 'فاکتور_' + safe(cn)}_${files.length}.zip`, await zip.generateAsync({ type: 'blob' }));
+    download(`${safe(filePrefix())}_${kind === 'dep' ? 'فاکتور_واریزی' : 'فاکتور_' + safe(cn)}_${files.length}.zip`, await zip.generateAsync({ type: 'blob' }));
     if (confirm(`${files.length} فاکتور ساخته شد. «ساخته‌شده» علامت بخورند و شماره‌ها جلو برود؟\nسند ${end.doc} · فاکتور ${end.sh} · حواله ${end.havale} · مبنا ${end.mabna} · ردیف ${end.aghlamid}`)) {
       mark(); Object.assign(P().sales.next, end); save(); renderMorgh(); toast('ثبت شد');
     }
@@ -2578,7 +2598,7 @@ function morghExcel(r, c) {
   for (const t of r.held) rows.push(['نگه‌داشته', t.date, t.bank, t.amount, '', '', '', '', '', '', '', '', '', t.who || t.desc.slice(0, 60)]);
   if (c) for (const v of c.list) v.lines.forEach((l, i) => rows.push(['شرکت', v.date, v.person ? v.person.name : v.cust, '', v.nums ? v.nums.sh : '', v.nums ? v.nums.doc : '', l.k ? l.k.name : l.item, l.k ? l.k.code : '', l.qty, l.fi, l.jam, l.disc, l.jam - l.disc, i ? '' : v.warn.join('؛ ')]));
   const ws = XLSX.utils.aoa_to_sheet(rows); ws['!views'] = [{ RTL: true }]; const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'فاکتورهای مرغ');
-  download(`${safe(P().prefix || P().name)}_فاکتورهای_مرغ.xlsx`, new Blob([XLSX.write(wb, { type: 'array', bookType: 'xlsx' })]));
+  download(`${safe(filePrefix())}_فاکتورهای_مرغ.xlsx`, new Blob([XLSX.write(wb, { type: 'array', bookType: 'xlsx' })]));
 }
 function morghCard(o) {
   // o: {who, bid, sub, date, rows:[[name,code,qty,fi,jam,disc]], total, nums, ok, warn, btns}
@@ -2620,6 +2640,7 @@ function renderMorgh() {
     h('p', { class: 'muted' }, 'شماره‌ها از سکان خوانده می‌شود؛ اینجا فقط اگر خواستی بالاتر شروع شود پر کن.'),
     Object.keys(mo.itemMap).length ? h('div', {}, h('h4', {}, 'تطبیق کالاهای نوید'), listTable(['نوید', 'سکان', ''], Object.entries(mo.itemMap).map(([k, v]) => [k, `${v} - ${(p.kala.find(x => x.code == v) || {}).name || '؟'}`, h('button', { class: 'x', onclick: () => { delete mo.itemMap[k]; save(); renderMorgh(); } }, '✕')]))) : null,
     mo.cIgnore.length ? h('div', {}, h('h4', {}, 'مشتری‌هایی که شرکت حساب نمی‌شوند'), listTable(['نوید', ''], mo.cIgnore.map(c => [c, h('button', { class: 'x', title: 'دوباره پیشنهاد شود', onclick: () => { mo.cIgnore = mo.cIgnore.filter(x => x !== c); save(); renderMorgh(); } }, '✕')]))) : null));
+  morghResolve();
   const warn = [];
   if (!p.kala.length) warn.push('لیست کالای سکان نیست؛ «دریافت از سکان» را بزن.');
   else if (!morghKala()) warn.push(`کالای ${mo.code} در لیست کالای سکان نیست؛ کد را در تنظیمات درست کن.`);
@@ -2819,7 +2840,7 @@ function khNewExcel() {
   if (rows.length < 2) return toast('ردیف «جدید» نیست', 1);
   const ws = XLSX.utils.aoa_to_sheet(rows); ws['!cols'] = [{ wch: 45 }, { wch: 10 }, { wch: 10 }, { wch: 8 }];
   const wb = XLSX.utils.book_new(); wb.Workbook = { Views: [{ RTL: true }] }; XLSX.utils.book_append_sheet(wb, ws, 'Sheet');
-  XLSX.writeFile(wb, `${safe(P().prefix || P().name)}_کالای_جدید_${safe(KH.seller ? KH.seller.name : 'خرید')}.xlsx`);
+  XLSX.writeFile(wb, `${safe(filePrefix())}_کالای_جدید_${safe(KH.seller ? KH.seller.name : 'خرید')}.xlsx`);
 }
 // purchase numbers: doc and mabna are shared with every Sekan document (larger of settings / Sekan / last purchase);
 // purchase invoice, receipt (رسید انبار) and purchase line ids have their own series, kept here and advanced after each file
@@ -2858,7 +2879,7 @@ async function khBuild() {
   try {
     const nums = khNums(), d = Core.parseJ(KH.date), { lines } = khLines();
     const r = Kharid.build(lines, nums, { sellerBid: KH.seller.bid, sellerName: KH.seller.name, babat: KH.babat }, d.g);
-    download(`${safe(p.prefix || p.name)}_FactorKHarid_${safe(KH.seller.name)}_${KH.date.replace(/\//g, '-')}.Foxml`, r.xml);
+    download(`${safe(filePrefix())}_FactorKHarid_${safe(KH.seller.name)}_${KH.date.replace(/\//g, '-')}.Foxml`, r.xml);
     const end = { doc: nums.doc + 1, sh: nums.sh + 1, havale: nums.havale + 1, mabna: nums.mabna + 1, aghlamid: nums.aghlamid + lines.length };
     if (confirm(`فاکتور خرید ساخته شد (${lines.length} ردیف، ${fmt(r.total)} ریال). اگر وارد سکان می‌کنی، شماره‌ها جلو برود؟\nسند ${end.doc} · فاکتور خرید ${end.sh} · رسید ${end.havale} · مبنا ${end.mabna} · ردیف اقلام خرید ${end.aghlamid}`)) {
       Object.assign(KHD().next, end);
@@ -3081,7 +3102,7 @@ function exportTx(list) {
   const ws = XLSX.utils.aoa_to_sheet([['تاریخ', 'ساعت', 'بانک', 'نوع', 'طرف', 'شرح', 'واریز (ریال)', 'برداشت (ریال)', 'دسته'],
     ...list.map(t => [t.date, t.time, t.bank, t.kind, t.who, t.desc, t.dir === 'in' ? t.amount : 0, t.dir === 'out' ? t.amount : 0, Stmt.CATS[t.cat]])]);
   ws['!views'] = [{ RTL: true }]; const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'تراکنش‌ها');
-  download(`${safe(P().prefix || P().name)}_بازبینی_واریزی.xlsx`, new Blob([XLSX.write(wb, { type: 'array', bookType: 'xlsx' })]));
+  download(`${safe(filePrefix())}_بازبینی_واریزی.xlsx`, new Blob([XLSX.write(wb, { type: 'array', bookType: 'xlsx' })]));
 }
 
 // ---- UI ----
