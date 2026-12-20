@@ -2307,7 +2307,7 @@ function ironFile(v) {
   const unitId = (P().sales.units || {})[Core.norm('کیلوگرم')] ?? ir.unitId;
   const r = Iron.build(v.lines.map(l => ({ code: l.k.code, name: l.k.name, qty: l.qty, fi: l.price, unit1: l.k.unit1, unit2: l.k.unit2, ratio: l.k.ratio })), v.nums,
     { custBid: ir.custBid, custName: ir.custName, vatBid: ir.vatBid, vat: +ir.vat, unitId: ir.unitId || unitId, babat: ir.babat }, d.g);
-  return { name: `${v.dep.date.replace(/\//g, '-')}_${v.dep.amount}_${safe(v.dep.bank)}_فاکتور${v.nums.sh}.Foxml`, xml: r.xml };
+  return { name: `${safe(P().prefix || P().name)}_FactorFrosh_${v.dep.date.replace(/\//g, '-')}_${v.dep.amount}_${safe(v.dep.bank)}_فاکتور${v.nums.sh}.Foxml`, xml: r.xml };
 }
 async function ironZip(list, end) {
   try {
@@ -2542,13 +2542,13 @@ function morghCompPlan(start, only) {
 function morghFile(v) {
   const mo = MO(), d = Core.parseJ(v.t.date);
   const r = Morgh.build([v.line], v.nums, { custBid: mo.custBid, custName: mo.custName, babat: mo.babat }, d.g);
-  return { name: `${v.t.date.replace(/\//g, '-')}_${v.t.amount}_${safe(v.t.bank)}_فاکتور${v.nums.sh}.Foxml`, xml: r.xml };
+  return { name: `${safe(P().prefix || P().name)}_FactorFrosh_${v.t.date.replace(/\//g, '-')}_${v.t.amount}_${safe(v.t.bank)}_فاکتور${v.nums.sh}.Foxml`, xml: r.xml };
 }
 function morghCompFile(v) {
   const mo = MO(), d = Core.parseJ(v.date);
   const lines = v.lines.map(l => ({ code: l.k.code, name: l.k.name, unit1: l.k.unit1, unitId: l.k.uid1 || mo.unitId, qty: l.qty, fi: l.fi, disc: l.disc }));
   const r = Morgh.build(lines, v.nums, { custBid: v.person.code, custName: v.person.name, babat: mo.babat }, d.g);
-  return { name: `${v.date.replace(/\//g, '-')}_${safe(v.person.name)}_نوید${v.inv}_فاکتور${v.nums.sh}.Foxml`, xml: r.xml };
+  return { name: `${safe(P().prefix || P().name)}_FactorFrosh_${v.date.replace(/\//g, '-')}_${safe(v.person.name)}_نوید${v.inv}_فاکتور${v.nums.sh}.Foxml`, xml: r.xml };
 }
 async function morghZip(kind, only) {
   try {
