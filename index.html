@@ -1378,6 +1378,15 @@ function renderHeader() {
   syncState();
 }
 $('#profileSel').addEventListener('change', e => openBook(e.target.value));
+function resetUi() { // nothing from the previous book may stay on screen
+  Object.assign(SALES, { rows: null, fileName: '', date: Core.todayJ(), overrides: {} });
+  KS.q = ''; PS.q = ''; RS.q = ''; RS.open = null;
+  Object.assign(PROD, { date: Core.todayJ(), list: [], q: '', open: null });
+  IRON.set = false; IRON.open = {};
+  Object.assign(MOR, { set: false, held: false, tab: 'dep', comp: '' });
+  BANK.f = { cat: 'in', bank: '', q: '' }; BANKSET = false;
+  KH._for = null;
+}
 async function openBook(key) {
   if (!DB.profiles[key]) {
     const db = key.slice(3);
@@ -1386,10 +1395,10 @@ async function openBook(key) {
     else {
       const type = await askType(db); if (!type) return renderHeader();
       const np = newProfile(db); np.type = type; np.sekanDb = db; np.prefix = db; DB.profiles[key] = np;
-      DB.active = key; save(); SALES.rows = null; renderAll(); return syncSekan();
+      DB.active = key; save(); resetUi(); renderAll(); return syncSekan();
     }
   }
-  DB.active = key; saveLocal(); SALES.rows = null; renderAll(); pull(key);
+  DB.active = key; saveLocal(); resetUi(); renderAll(); pull(key);
 }
 function askType(db) {
   return new Promise(res => {
@@ -3143,6 +3152,7 @@ function renderBank() {
   const sum = {}, cnt = {};
   for (const t of b.tx) { sum[t.cat] = (sum[t.cat] || 0) + t.amount; cnt[t.cat] = (cnt[t.cat] || 0) + 1; }
   const banks = [...new Set(b.tx.map(t => t.bank))];
+  if (F.bank && !banks.includes(F.bank)) F.bank = '';
   const pill = (k, l) => h('button', { class: 'stab' + (F.cat === k ? ' on' : ''), onclick: () => { F.cat = k; renderBank(); } }, l);
   if (smallFix()) save();
   const nSmall = b.tx.filter(t => t.cat === 'small').length;
@@ -3162,12 +3172,12 @@ function renderBank() {
     h('div', { class: 'chips' }, ...Object.keys(Stmt.CATS).filter(k => cnt[k]).map(k => h('span', { class: 'chip', style: 'border-color:' + CAT_COL[k] }, `${Stmt.CATS[k]}: ${cnt[k]} ردیف، ${money(sum[k])}`))),
     h('div', { class: 'subtabs' }, pill('in', 'همه واریزی‌ها'), pill('sale', 'فروش'), P().type === 'morgh' ? pill('company', 'شرکت') : null, P().type === 'morgh' ? pill('small', `زیر حداقل (${nSmall})`) : null, pill('review', 'بررسی'), pill('personal', 'شخصی'), pill('loan', 'وام'), pill('shaparak', 'شاپرک'), pill('all', 'همه (با برداشت)')),
     h('div', { class: 'row' },
-      banks.length > 1 ? h('select', { onchange: e => { F.bank = e.target.value; renderBank(); } }, h('option', { value: '' }, 'همه بانک‌ها'), ...banks.map(x => h('option', { value: x, selected: x === F.bank }, x))) : null,
+      h('label', { class: 'chk' }, 'بانک: ', h('select', { onchange: e => { F.bank = e.target.value; renderBank(); } }, h('option', { value: '' }, `همه بانک‌ها (${banks.length})`), ...banks.map(x => h('option', { value: x, selected: x === F.bank }, `${x} (${b.tx.filter(t => t.bank === x).length})`)))),
       h('input', { placeholder: 'جستجو در شرح/اسم', value: F.q, onchange: e => { F.q = e.target.value.trim(); renderBank(); } }),
       h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: BANK.toman, onchange: e => { BANK.toman = e.target.checked; renderBank(); } }), ' نمایش به تومان'),
       h('button', { onclick: () => exportTx(list) }, '⬇ اکسل همین لیست')),
     h('table', { class: 'lst' }, h('thead', {}, h('tr', {}, ...['تاریخ', 'ساعت', 'بانک', 'نوع', 'طرف', 'شرح', 'مبلغ', 'دسته', 'دلیل'].map(x => h('th', {}, x)))), tb),
-    h('p', {}, `در این لیست: ${list.length} ردیف — فروش ${sel.length} ردیف، جمع ${money(sel.reduce((a, t) => a + t.amount, 0))} ${BANK.toman ? 'تومان' : 'ریال'}`),
+    h('p', {}, `${F.bank ? 'بانک ' + F.bank + ' — ' : 'همه بانک‌ها — '}در این لیست: ${list.length} ردیف — فروش ${sel.length} ردیف، جمع ${money(sel.reduce((a, t) => a + t.amount, 0))} ${BANK.toman ? 'تومان' : 'ریال'}`),
     P().type === 'ahan' || P().type === 'morgh' ? null : h('p', { class: 'muted' }, 'ساخت فاکتور از واریزی فعلاً برای آهن‌فروشی و مرغ است.')));
   if (P().type === 'morgh') { el.append(h('p', { class: 'muted' }, 'واریزی‌های «فروش» در تب «فاکتور مرغ» فاکتور می‌شوند؛ «شرکت»ها فاکتور واریزی نمی‌گیرند.')); renderMorgh(); }
   if (P().type === 'ahan') { el.append(h('p', { class: 'muted' }, 'واریزی‌های «فروش» در تب «فاکتور فروش» به فاکتور تبدیل می‌شوند.')); renderIron(); }
