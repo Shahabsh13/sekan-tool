@@ -440,7 +440,8 @@ const Core = (() => {
       out.push(a);
     });
     let f = TPL.FROSH;
-    for (const [t, v] of [['ShFactor', nums.sh], ['docmabnanum', nums.mabna], ['kharidarbid', bid], ['shsanad', nums.doc], ['shhavaleanbar', nums.havale], ['NameKH', custName]]) f = setv(f, t, v);
+    const [mm, dd, yy] = nums.dte.split(' ')[0].split('/');
+    for (const [t, v] of [['ShFactor', nums.sh], ['docmabnanum', nums.mabna], ['kharidarbid', bid], ['shsanad', nums.doc], ['shhavaleanbar', nums.havale], ['NameKH', custName], ['datefactor', `${yy}-${mm}-${dd}T00:00:00+03:30`]]) f = setv(f, t, v);
     out.push(f);
     let h = TPL.HESAB;
     for (const [t, v] of [['DocMabaNum', nums.mabna], ['BidTarfHesab', bid], ['Name', custName]]) h = setv(h, t, v);
