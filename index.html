@@ -114,11 +114,13 @@ button.mini{padding:2px 8px;font-size:12px;border-radius:6px;margin-inline-start
 tr.off td{opacity:.45}
 .empty{text-align:center;color:var(--mut);padding:60px;background:#fff;border-radius:16px;box-shadow:var(--sh)}
 tr.fz td{background:#fff9db} tr.nw td{background:#e7f5ff} table.kh input,table.kh select{padding:3px 6px;font-size:13px} table.kh td{vertical-align:top}
+.credit{display:block;font-size:11px;font-weight:400;opacity:.75;letter-spacing:.3px;margin-top:2px}
+#repBody table td.n,#repBody table th{white-space:nowrap}
 </style>
 <link rel="manifest" href="manifest.webmanifest"></head>
 <body>
 <header>
-  <h1><span class="logo">⚓</span>فایل موقت سکان</h1>
+  <h1><span class="logo">⚓</span>فایل موقت سکان<small class="credit" dir="ltr">Made by Shahab Shahroudbari</small></h1>
   <nav class="tabs">
     <button class="tab on" data-page="pSales">فروش</button>
     <button class="tab" data-page="pProd">تولید</button>
@@ -126,6 +128,7 @@ tr.fz td{background:#fff9db} tr.nw td{background:#e7f5ff} table.kh input,table.k
     <button class="tab" data-page="pIron">فاکتور فروش</button>
     <button class="tab" data-page="pMorgh">فاکتور مرغ</button>
     <button class="tab" data-page="pKharid">فاکتور خرید</button>
+    <button class="tab" data-page="pRep">گزارش</button>
     <button class="tab" data-page="pSet">تنظیمات</button>
     <button class="tab" data-page="pHelp">راهنما</button>
   </nav>
@@ -156,6 +159,7 @@ tr.fz td{background:#fff9db} tr.nw td{background:#e7f5ff} table.kh input,table.k
     </div>
     <div id="prodBody"></div>
   </div>
+  <div class="page" id="pRep" hidden><div id="repBody"></div></div>
   <div class="page" id="pBank" hidden><div id="bankBody"></div></div>
   <div class="page" id="pIron" hidden><div id="ironBody"></div></div>
   <div class="page" id="pMorgh" hidden><div id="morghBody"></div></div>
@@ -1382,11 +1386,13 @@ $('#profileSel').addEventListener('change', e => openBook(e.target.value));
 function resetUi() { // nothing from the previous book may stay on screen
   Object.assign(SALES, { rows: null, fileName: '', date: Core.todayJ(), overrides: {} });
   KS.q = ''; PS.q = ''; RS.q = ''; RS.open = null;
-  Object.assign(PROD, { date: Core.todayJ(), list: [], q: '', open: null });
+  Object.assign(PROD, { date: Core.todayJ(), list: [], q: '', open: null, src: null, fromSales: false });
   IRON.set = false; IRON.open = {};
   Object.assign(MOR, { set: false, held: false, tab: 'dep', comp: '' });
   BANK.f = { cat: 'in', bank: '', q: '' }; BANKSET = false;
   KH._for = null;
+  if (typeof REP !== 'undefined') { REP.files = []; REP.sel = ''; REP.q = ''; renderRep(); }
+  const em = $('#expMultiBody'); if (em) em.innerHTML = '';
 }
 async function openBook(key) {
   if (!DB.profiles[key]) {
@@ -1533,8 +1539,11 @@ async function expMulti(files) {
     for (const f of files) { rows = rows.concat(Core.parseSales(await readRows(f))); names.push(f.name); }
     const list = expAgg(rows);
     const box = $('#expMultiBody'); box.innerHTML = '';
-    if (!list.length) { box.append(h('div', { class: 'warn' }, `در ${files.length} فایل، خطی با مشتری‌های هزینه‌ای پیدا نشد.`)); return; }
-    box.append(expCard(list, `🧾 هزینه پرسنلی تجمیعی (${files.length} فایل)`, `${files.length}_فایل`));
+    const prodBtn = h('div', { class: 'card' }, h('div', { class: 'chead' }, h('div', { class: 'who' }, h('b', {}, `🏭 تولید از ${files.length} فایل`), h('small', { class: 'muted' }, '  همه فروش این فایل‌ها (با پرسنلی) با هم در تب «تولید» می‌آید؛ تاریخ تولید را آنجا بگذار.')),
+      h('button', { onclick: () => { if (fillFromSales(rows) !== false) { const t = $$('.tab').find(b => b.dataset.page === 'pProd'); if (t) t.click(); } } }, '🏭 ساخت تولید')));
+    box.append(prodBtn);
+    if (!list.length) box.append(h('div', { class: 'warn' }, `در ${files.length} فایل، خطی با مشتری‌های هزینه‌ای پیدا نشد.`));
+    else box.append(expCard(list, `🧾 هزینه پرسنلی تجمیعی (${files.length} فایل)`, `${files.length}_فایل`));
     toast(`${files.length} فایل خوانده شد`);
   } catch (e) { toast(e.message, 1); }
 }
@@ -1777,8 +1786,8 @@ async function versionsDlg() {
   document.body.append(dlg);
 }
 const PTYPES = {
-  kafe: { label: '☕ کافه (فروش صندوق + تولید)', tabs: ['pSales', 'pProd', 'pKharid', 'pSet', 'pHelp'] },
-  morgh: { label: '🐔 مرغ (واریزی → فاکتور مرغ)', tabs: ['pBank', 'pMorgh', 'pSet', 'pHelp'] },
+  kafe: { label: '☕ کافه (فروش صندوق + تولید)', tabs: ['pSales', 'pProd', 'pKharid', 'pRep', 'pSet', 'pHelp'] },
+  morgh: { label: '🐔 مرغ (واریزی → فاکتور مرغ)', tabs: ['pBank', 'pMorgh', 'pRep', 'pSet', 'pHelp'] },
   ahan: { label: '🔩 آهن‌فروشی (واریزی → فاکتور با ارزش افزوده)', tabs: ['pBank', 'pIron', 'pSet', 'pHelp'] }
 };
 function applyType() {
@@ -2122,9 +2131,9 @@ $('#prodDate').addEventListener('change', e => {
   const v = e.target.value.trim(); if (!Core.parseJ(v)) { toast('تاریخ را مثل ۱۴۰۵/۰۹/۱۱ بنویس', 1); e.target.value = PROD.date; return; }
   PROD.date = Core.jStr(Core.parseJ(v).j); e.target.value = PROD.date; renderProd();
 });
-$('#fillSales').addEventListener('click', () => { PROD.fromSales = false; fillFromSales(); });
+$('#fillSales').addEventListener('click', () => { PROD.fromSales = false; PROD.src = null; fillFromSales(); });
 $('#fillNeg').addEventListener('click', () => fillFromStock());
-$('#prodClear').addEventListener('click', () => { PROD.list = []; PROD.unmatched = null; PROD.fromSales = false; renderProd(); toast('لیست پاک شد'); });
+$('#prodClear').addEventListener('click', () => { PROD.list = []; PROD.unmatched = null; PROD.fromSales = false; PROD.src = null; renderProd(); toast('لیست پاک شد'); });
 
 // ---- production settings ----
 function prodSettings(p) {
@@ -2172,17 +2181,20 @@ function saleKalaOf(name) {
   const hits = p.kala.filter(k => Core.norm(k.name) === n);
   return hits.length === 1 ? hits[0] : null;
 }
-function fillFromSales() {
-  if (!SALES.rows) return toast('اول اکسل فروش را در تب «فروش» وارد کن', 1);
+function fillFromSales(src) {
+  if (!Array.isArray(src) && PROD.fromSales && PROD.src) src = PROD.src; // relink after a multi-file fill keeps those files
+  const ROWS = Array.isArray(src) ? src : SALES.rows;
+  if (!ROWS) { toast('اول اکسل فروش را در تب «فروش» وارد کن', 1); return false; }
+  const pDate = Array.isArray(src) ? ($('#prodDate').value || PROD.date) : SALES.date;
   const p = P(), R = p.prod;
-  if (!R.recipes.length) return toast('هنوز فرمولی وارد نشده', 1);
+  if (!R.recipes.length) { toast('هنوز فرمولی وارد نشده', 1); return false; }
   const key = s => Core.norm(s).replace(/ /g, '');
   // group by name (not POS code): the invoice is built by name, so production must follow the same split
   const agg = new Map();
-  for (const r of SALES.rows) { const k = key(r.item); const a = agg.get(k) || { pos: r.pos, name: r.item, qty: 0 }; a.qty += r.qty; agg.set(k, a); }
+  for (const r of ROWS) { const k = key(r.item); const a = agg.get(k) || { pos: r.pos, name: r.item, qty: 0 }; a.qty += r.qty; agg.set(k, a); }
   const byPos = new Map(); for (const r of R.recipes) if (r.pos) byPos.set(String(r.pos), r.name);
   const names = recipeNames(), byName = new Map(names.map(n => [key(n), n]));
-  const prodOf = rn => { const rec = Core.pickRecipe(R.recipes, rn, SALES.date); return rec ? Core.resolveKala(p, rec.name, rec.code, R.prodMap).k : null; };
+  const prodOf = rn => { const rec = Core.pickRecipe(R.recipes, rn, pDate); return rec ? Core.resolveKala(p, rec.name, rec.code, R.prodMap).k : null; };
   const list = new Map(), unmatched = [];
   for (const a of agg.values()) {
     const m = R.salesMap[Core.norm(a.name)];
@@ -2206,10 +2218,10 @@ function fillFromSales() {
     const cur = list.get(lk) || { name: rn, as, qty: 0, from: [] };
     cur.qty += a.qty; cur.from.push(a.name); list.set(lk, cur);
   }
-  if (PROD.list.length && !PROD.fromSales && !confirm('لیست تولید فعلی با فروش جایگزین شود؟')) return;
+  if (PROD.list.length && !PROD.fromSales && !confirm('لیست تولید فعلی با فروش جایگزین شود؟')) return false;
   PROD.list = [...list.values()].map(x => ({ name: x.name, as: x.as || undefined, qty: +x.qty.toFixed(3), date: '' }));
-  PROD.unmatched = unmatched; PROD.fromSales = true;
-  PROD.date = SALES.date; $('#prodDate').value = PROD.date;
+  PROD.unmatched = unmatched; PROD.fromSales = true; PROD.src = Array.isArray(src) ? src : null;
+  PROD.date = pDate; $('#prodDate').value = PROD.date;
   renderProd(); toast(`${PROD.list.length} محصول از فروش اضافه شد` + (unmatched.length ? ` · ${unmatched.length} کالا نیاز به بررسی (کادر زرد)` : ''));
 }
 function unmatchedCard() {
@@ -3187,5 +3199,98 @@ function renderBank() {
 renderAll();
 bootBridge();
 </script>
-<script>if(location.protocol.startsWith("http")&&"serviceWorker" in navigator)navigator.serviceWorker.register("sw.js");</script></body>
+<script>if(location.protocol.startsWith("http")&&"serviceWorker" in navigator)navigator.serviceWorker.register("sw.js");</script><script>// ================= REPORT (per-person purchases by day, from several Excel files) =================
+const REP = { files: [], sel: '', q: '' };
+function repNum(x) { if (typeof x === 'number') return x; const t = Core.digits(String(x ?? '')).replace(/[,٬،\s]/g, '').replace(/[^\d.\-]/g, ''); return t ? +t : 0; }
+function repDate(v) { // cell -> 'yyyy/mm/dd' jalali or ''
+  if (v === null || v === undefined || v === '') return '';
+  if (typeof v === 'number' && v > 20000 && v < 80000) { const d = new Date(Math.round((v - 25569) * 864e5)); const j = Core.g2j(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate()); return Core.jStr(j); }
+  const t = Core.digits(String(v)).trim().split(/\s+/)[0];
+  const p = Core.parseJ(t); if (p) return Core.jStr(p.j);
+  const g = t.match(/^(20\d\d)[\/\-.](\d{1,2})[\/\-.](\d{1,2})/); if (g) return Core.jStr(Core.g2j(+g[1], +g[2], +g[3]));
+  return '';
+}
+function repFileDate(name) {
+  const t = Core.digits(name);
+  let m = t.match(/(1[34]\d\d)[\-_\/. ]?(\d\d)[\-_\/. ]?(\d\d)/); if (m) { const p = Core.parseJ(`${m[1]}/${m[2]}/${m[3]}`); if (p) return Core.jStr(p.j); }
+  m = t.match(/(?:^|\D)(\d\d)[\-_. ](\d\d)[\-_. ](\d\d)(?:\D|$)/); if (m) { const p = Core.parseJ(`14${m[1]}/${m[2]}/${m[3]}`); if (p) return Core.jStr(p.j); }
+  return '';
+}
+function repParse(rows) {
+  const N = s => Core.norm(String(s ?? ''));
+  for (let r = 0; r < Math.min(rows.length, 15); r++) {
+    const hdr = (rows[r] || []).map(N);
+    const find = res => { for (const re of res) { const i = hdr.findIndex(x => x && re.test(x)); if (i >= 0) return i; } return -1; };
+    const ci = find([/^عنوان مشتری$/, /مشتری/, /خریدار/, /طرف حساب/, /نام شخص/, /^نام$/, /^شرح$/]);
+    const ai = find([/^جمع کل$/, /مبلغ کل/, /^مبلغ$/, /مبلغ/, /بستانکار/, /واریز/, /جمع/]);
+    if (ci < 0 || ai < 0) continue;
+    const di = find([/^تاریخ$/, /تاریخ/]), ii = find([/شماره فاکتور/, /شماره سند/]), qi = find([/^تعداد$/, /مقدار/, /وزن/]);
+    const out = [];
+    for (let i = r + 1; i < rows.length; i++) {
+      const row = rows[i]; if (!row) continue;
+      const cust = String(row[ci] ?? '').trim(), amt = repNum(row[ai]);
+      if (!cust || !amt || /^جمع/.test(cust)) continue;
+      out.push({ cust, amt, date: di >= 0 ? repDate(row[di]) : '', inv: ii >= 0 ? String(row[ii] ?? '') : '', qty: qi >= 0 ? repNum(row[qi]) : 0 });
+    }
+    return { rows: out, hasDate: di >= 0 };
+  }
+  throw new Error('ستون مشتری/خریدار و مبلغ (جمع کل) پیدا نشد');
+}
+async function repAdd(files) {
+  for (const f of files) {
+    try { const r = repParse(await readRows(f)); REP.files.push({ name: f.name, date: repFileDate(f.name), hasDate: r.hasDate, rows: r.rows }); }
+    catch (e) { toast(`${f.name}: ${e.message}`, 1); }
+  }
+  REP.files.sort((a, b) => (a.date || a.name).localeCompare(b.date || b.name));
+  renderRep();
+}
+function repAll() { const out = []; for (const f of REP.files) for (const r of f.rows) out.push({ ...r, day: r.date || f.date || f.name }); return out; }
+function repDays(name) {
+  const k = Core.norm(name), m = new Map();
+  for (const r of repAll()) { if (Core.norm(r.cust) !== k) continue; const a = m.get(r.day) || { day: r.day, amt: 0, n: new Set(), lines: 0, qty: 0 }; a.amt += r.amt; a.lines++; a.qty += r.qty; a.n.add(r.inv || ('#' + a.lines)); m.set(r.day, a); }
+  return [...m.values()].sort((a, b) => a.day.localeCompare(b.day));
+}
+function repExcel(name, days) {
+  const rows = [['روز', 'تعداد فاکتور', 'تعداد اقلام', 'مبلغ']].concat(days.map(d => [d.day, d.n.size, d.lines, Math.round(d.amt)]));
+  rows.push(['جمع', days.reduce((s, d) => s + d.n.size, 0), days.reduce((s, d) => s + d.lines, 0), Math.round(days.reduce((s, d) => s + d.amt, 0))]);
+  const ws = XLSX.utils.aoa_to_sheet(rows); ws['!views'] = [{ RTL: true }]; const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, 'گزارش');
+  XLSX.writeFile(wb, `گزارش_${safe(name)}.xlsx`);
+}
+function renderRep() {
+  const root = $('#repBody'); if (!root) return; root.innerHTML = '';
+  const inp = h('input', { type: 'file', accept: '.xls,.xlsx', multiple: true, hidden: true, onchange: e => { const fs = [...e.target.files]; e.target.value = ''; if (fs.length) repAdd(fs); } });
+  root.append(h('div', { class: 'toolbar' }, h('b', {}, '📊 خرید هر شخص به تفکیک روز'), h('span', { class: 'sp' }),
+    h('button', { onclick: () => inp.click() }, '📥 افزودن اکسل‌ها (چندتایی)'), inp,
+    REP.files.length ? h('button', { class: 'danger', onclick: () => { REP.files = []; REP.sel = ''; renderRep(); } }, '🗑 پاک کردن') : null));
+  if (!REP.files.length) { root.append(h('div', { class: 'empty' }, 'چند اکسل فروش (صندوق کافه یا فروش مرغ) را با هم انتخاب کن؛ بعد شخص را انتخاب کن تا مجموع خریدش روزبه‌روز بیاید.')); return; }
+  // files + their day
+  root.append(h('div', { class: 'card' }, h('div', { class: 'chead' }, h('b', {}, `${REP.files.length} فایل`), h('small', { class: 'muted' }, '  اگر اکسل ستون تاریخ ندارد، روز هر فایل را اینجا بنویس.')),
+    h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'فایل'), h('th', {}, 'روز'), h('th', {}, 'ردیف'), h('th', {}, ''))),
+      h('tbody', {}, ...REP.files.map((f, i) => h('tr', {}, h('td', {}, f.name),
+        h('td', {}, f.hasDate ? h('small', { class: 'muted' }, 'از ستون تاریخ') : h('input', { class: 'date', value: f.date, placeholder: '1405/09/30', onchange: e => { const p = Core.parseJ(e.target.value); f.date = p ? Core.jStr(p.j) : e.target.value.trim(); renderRep(); } })),
+        h('td', { class: 'n' }, f.rows.length),
+        h('td', {}, h('button', { onclick: () => { REP.files.splice(i, 1); renderRep(); } }, '✕'))))))));
+  // people
+  const tot = new Map(); for (const r of repAll()) { const k = Core.norm(r.cust); const a = tot.get(k) || { name: r.cust, amt: 0 }; a.amt += r.amt; tot.set(k, a); }
+  const people = [...tot.values()].sort((a, b) => b.amt - a.amt);
+  const dl = h('datalist', { id: 'repPeople' }, ...people.map(p => h('option', { value: p.name })));
+  root.append(h('div', { class: 'toolbar' }, h('label', {}, 'شخص: ', h('input', { list: 'repPeople', value: REP.sel, placeholder: 'نام را بنویس یا انتخاب کن', style: 'min-width:260px', onchange: e => { REP.sel = e.target.value.trim(); renderRep(); } })), dl,
+    REP.sel ? h('button', { onclick: () => { REP.sel = ''; renderRep(); } }, 'همه اشخاص') : null));
+  if (REP.sel) {
+    const days = repDays(REP.sel);
+    if (!days.length) { root.append(h('div', { class: 'warn' }, `برای «${REP.sel}» خریدی پیدا نشد.`)); return; }
+    const sum = days.reduce((s, d) => s + d.amt, 0);
+    root.append(h('div', { class: 'card' }, h('div', { class: 'chead' }, h('div', { class: 'who' }, h('b', {}, REP.sel))),
+      h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'روز'), h('th', {}, 'تعداد فاکتور'), h('th', {}, 'تعداد اقلام'), h('th', {}, 'مبلغ'))),
+        h('tbody', {}, ...days.map(d => h('tr', {}, h('td', {}, d.day), h('td', { class: 'n' }, d.n.size), h('td', { class: 'n' }, d.lines), h('td', { class: 'n' }, fmt(d.amt)))))),
+      h('div', { class: 'cfoot' }, h('small', { class: 'muted' }, `${days.length} روز`), h('b', {}, `جمع: ${fmt(sum)}`), h('button', { onclick: () => repExcel(REP.sel, days) }, '⬇ اکسل'))));
+  } else {
+    root.append(h('div', { class: 'card' }, h('div', { class: 'chead' }, h('b', {}, `${people.length} شخص`), h('small', { class: 'muted' }, '  روی نام بزن تا روزبه‌روز ببینی.')),
+      h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'شخص'), h('th', {}, 'مجموع خرید'))),
+        h('tbody', {}, ...people.map(p => h('tr', { style: 'cursor:pointer', onclick: () => { REP.sel = p.name; renderRep(); } }, h('td', {}, p.name), h('td', { class: 'n' }, fmt(p.amt))))))));
+  }
+}
+renderRep();
+</script>
+</body>
 </html>
