@@ -47,7 +47,7 @@ function Preview($mode) {
 function Dur($ts) { return ('{0:00}:{1:00}:{2:00}' -f [int][math]::Floor($ts.TotalHours), $ts.Minutes, $ts.Seconds) }
 function Report($dur) {
   $rc = Join-Path $Dir 'run.csv'; if (-not (Test-Path $rc)) { return }
-  $data = @(Import-Csv $rc -Encoding UTF8); if ($data.Count -eq 0) { return }
+  $data = @(Import-Csv $rc -Encoding UTF8)   # empty run (stopped early) still shows the report with zeros
   $by = @{}; foreach ($r in $data) { $d = $r.day; if (-not $by[$d]) { $by[$d] = @{ p = 0; s = 0; a = [decimal]0; n = 0 } }
     if ($r.status -eq 'neg') { $by[$d].n++ } elseif ($r.kind -eq 'prod') { $by[$d].p++ } else { $by[$d].s++; $by[$d].a += [decimal]$r.amount } }
   $rows = @(); $tp = 0; $ts = 0; $ta = [decimal]0; $tn = 0
@@ -59,6 +59,21 @@ function Report($dur) {
   [IO.File]::WriteAllLines($out, $lines, (New-Object Text.UTF8Encoding($true)))
   $b = New-Object Windows.Forms.Button; $b.Text = 'باز کردن در اکسل'; $b.SetBounds(160, 380, 140, 32); $b.Add_Click({ Start-Process $out }.GetNewClosure()); $script:extraBtn = $b
   [void](Grid 'گزارش' "ثبت شد: $tp تولید، $ts فاکتور فروش.  ثبت‌نشده در پوشه: $left فایل.   مدت اجرا: $dur" @('روز', 'تولید', 'فاکتور فروش', 'جمع فروش (ریال)', 'منفی') $rows 'بستن'); $script:extraBtn = $null }
+function TaxReport($dur, $c) {   # Sekan Tax: rows of this run from taxconvert.csv (also after a manual stop)
+  $tc = Join-Path $Dir 'taxconvert.csv'; $rows = @(); $ok = 0; $sk = 0; $from = $script:t0.AddSeconds(-60)
+  if (Test-Path $tc) { foreach ($ln in [IO.File]::ReadAllLines($tc, [Text.Encoding]::UTF8)) { $x = $ln -split ',', 4; if ($x.Count -lt 3) { continue }
+      $t = [datetime]::MinValue; if (-not [datetime]::TryParseExact($x[0], 'yyyy-MM-dd HH:mm', $null, 'None', [ref]$t) -or $t -lt $from) { continue }
+      $nt = $(if ($x.Count -gt 3) { $x[3].Trim('"') } else { '' })
+      if ($x[2] -eq 'ok') { $ok++; $stt = 'ذخیره شد' } else { $sk++; $stt = 'رد شد' }
+      $nt = $nt -replace 'type2', 'نوع دوم' -replace '^date', 'تاریخ'
+      $rows += ,@(($rows.Count + 1), $x[1], $stt, $nt, $x[0].Substring(11)) } }
+  $why = $(if ($c -eq 0) { 'تمام شد' } elseif ($script:userStop) { 'دستی متوقف شد' } else { "متوقف شد (کد $c)" })
+  if ($c -ne 0 -and -not $script:userStop -and (Test-Path $Log)) { $m = @(Select-String -Path $Log -Pattern 'Stopped: ' -Encoding UTF8 | Select-Object -Last 1); if ($m) { $why += ' — ' + ($m[0].Line -replace '^.*Stopped: ', '') } }
+  $out = Join-Path $Dir ('report_tax_{0:yyyyMMdd_HHmm}.csv' -f (Get-Date))
+  $lines = @('ردیف,شماره مبنا,وضعیت,توضیح,ساعت') + ($rows | ForEach-Object { '{0},{1},{2},"{3}",{4}' -f $_[0], $_[1], $_[2], $_[3], $_[4] }) + @("ذخیره شد,$ok", "رد شد,$sk", "وضعیت,$why", "مدت اجرا,$dur")
+  [IO.File]::WriteAllLines($out, $lines, (New-Object Text.UTF8Encoding($true)))
+  $b = New-Object Windows.Forms.Button; $b.Text = 'باز کردن در اکسل'; $b.SetBounds(160, 380, 140, 32); $b.Add_Click({ Start-Process $out }.GetNewClosure()); $script:extraBtn = $b
+  [void](Grid 'گزارش سکان تکس' "سکان تکس: $why.`nذخیره شد: $ok صورتحساب، رد شد: $sk.   مدت اجرا: $dur" @('ردیف', 'شماره مبنا', 'وضعیت', 'توضیح', 'ساعت') $rows 'بستن'); $script:extraBtn = $null }
 # on-screen banner while running (click-through, always on top, bottom-left)
 $ban = New-Object Windows.Forms.Form; $ban.FormBorderStyle = 'None'; $ban.ShowInTaskbar = $false; $ban.TopMost = $true; $ban.BackColor = 'DarkOrange'; $ban.Opacity = 0.9; $ban.StartPosition = 'Manual'
 $ban.Size = New-Object Drawing.Size(560, 34); $wa = [Windows.Forms.Screen]::PrimaryScreen.WorkingArea; $ban.Location = New-Object Drawing.Point(($wa.Left + 8), ($wa.Bottom - 42))
@@ -122,17 +137,17 @@ $timer.Add_Tick({
     if ($t) { AddLog $t } }
   if ($script:proc -and $script:proc.HasExited) { $c = $script:proc.ExitCode; $script:proc = $null; $hot.Stop(); $dur = Dur ((Get-Date) - $script:t0)
     Add-Content -Path $Log -Value ("{0:yyyy-MM-dd HH:mm:ss} Run time: {1}" -f (Get-Date), $dur) -Encoding UTF8; $start.Enabled = $true; $stop.Enabled = $false; $f.WindowState = 'Normal'; $f.TopMost = $true; $f.Activate()
-    $ban.Hide(); $st.Text = $(if ($c -eq 0) { "تمام ✓ $dur" } else { "توقف (کد $c) $dur" }); [System.Media.SystemSounds]::Asterisk.Play(); if ($script:mode -ne 'taxconvert') { Report $dur } else { [Windows.Forms.MessageBox]::Show("سکان تکس: $(if ($c -eq 0) { 'تمام شد' } else { "متوقف شد (کد $c)" }).`nمدت اجرا: $dur", 'دستیار سکان') | Out-Null } } })
+    $ban.Hide(); $st.Text = $(if ($c -eq 0) { "تمام ✓ $dur" } elseif ($script:userStop) { "توقف دستی $dur" } else { "توقف (کد $c) $dur" }); [System.Media.SystemSounds]::Asterisk.Play(); if ($script:mode -ne 'taxconvert') { Report $dur } else { TaxReport $dur $c } } })
 $start.Add_Click({
   $mode = ($rb.Values | Where-Object { $_.Checked } | Select-Object -First 1).Tag
   if ($mode -ne 'taxconvert' -and -not (Preview $mode)) { return }
   if (Test-Path $Log) { $script:pos = (Get-Item $Log).Length } else { $script:pos = 0 }; $box.Clear()
   if ($mode -eq 'taxconvert') { $a = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$PSScriptRoot\SekanTaxConvert.ps1`""; if ($test.Checked) { $a += ' -Test' } } else { $a = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$PSScriptRoot\SekanRun.ps1`" -Mode $mode"; if ($test.Checked) { $a += ' -Test' }; if ($neg.Checked) { $a += ' -NegStop' } }; $script:mode = $mode
   $script:proc = Start-Process powershell.exe -ArgumentList $a -PassThru -WindowStyle Hidden
-  $script:t0 = Get-Date; $script:mode = $mode; $hot.Start()
+  $script:t0 = Get-Date; $script:mode = $mode; $script:userStop = $false; $hot.Start()
   $start.Enabled = $false; $stop.Enabled = $true; $st.Text = 'در حال کار…'; $f.TopMost = $false; $f.WindowState = 'Minimized'; $ban.Show() })
 $doStop = {
-  if ($script:proc) { & taskkill.exe /PID $script:proc.Id /T /F | Out-Null }
+  if ($script:proc) { $script:userStop = $true; & taskkill.exe /PID $script:proc.Id /T /F | Out-Null }
   $h = Join-Path $Folder '_hold'; if (Test-Path $h) { Get-ChildItem $h -Filter *.Foxml | ForEach-Object { Move-Item $_.FullName -Destination $Folder -Force } }
   Add-Content -Path $Log -Value ("{0:yyyy-MM-dd HH:mm:ss} Stopped by user." -f (Get-Date)) -Encoding UTF8; $ban.Hide() }
 $stop.Add_Click($doStop)
