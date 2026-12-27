@@ -1813,7 +1813,7 @@ async function syncSekan() {
   } catch (e) { return toast('دریافت از سکان ناموفق بود', 1); }
   if (!d || !d.ok) return toast('خطای سکان: ' + ((d && d.error) || '؟'), 1);
   const fix = s => String(s ?? '').trim();
-  p.kala = d.kala.map(k => ({ code: +k.code, name: fix(k.name), desc: fix(k.desc), unit1: fix(k.unit1) || 'عدد', unit2: fix(k.unit2), ratio: +k.ratio || 0, sell: +k.sell || 0, uid1: +k.uid1 || 0, uid2: +k.uid2 || 0 }));
+  p.kala = d.kala.map(k => ({ code: +k.code, name: fix(k.name), desc: fix(k.desc), unit1: fix(k.unit1) || 'عدد', unit2: fix(k.unit2), ratio: +k.ratio || 0, sell: +k.sell || 0, uid1: +k.uid1 || 0, uid2: +k.uid2 || 0, bcode: String(k.bcode ?? '').trim() }));
   if (d.units) { p.sales.units = p.sales.units || {}; for (const u of d.units) if (fix(u.name)) p.sales.units[Core.norm(fix(u.name))] = +u.id; }
   p.persons = d.persons.map(x => ({ code: +x.code, name: fix(x.name), group: fix(x.group) }));
   p.stock = {}; for (const s of d.stock) p.stock[+s.code] = +s.qty;
@@ -2475,11 +2475,13 @@ function morghResolve() { // codes differ per Sekan book: re-find by name whenev
   const p = P(), mo = MO(), N = Core.norm; let ch = false;
   const kOk = c => p.kala.some(k => k.code == c), pOk = c => p.persons.some(x => x.code == c);
   const kByName = n => { n = N(n); if (!n) return null; const L = p.kala.filter(k => N(k.name) === n); if (L.length) return L[0];
-    const S = p.kala.filter(k => N(k.name).startsWith(n) || N(k.name).includes(n)).sort((a, b) => a.name.length - b.name.length); return S[0] || null; };
+    const S = p.kala.filter(k => N(k.name).startsWith(n) || N(k.name).includes(n)).sort((a, b) => a.name.length - b.name.length); if (S[0]) return S[0];
+    const R = p.kala.filter(k => N(k.name).length >= 3 && n.includes(N(k.name))).sort((a, b) => b.name.length - a.name.length); return R[0] || null; }; // e.g. item named just «مرغ»
+  const kByBcode = c => { c = String(c ?? '').trim(); return c ? p.kala.find(k => k.bcode && String(k.bcode) === c) || null : null; }; // the code shown in Sekan
   const pByName = n => { n = N(n); if (!n) return null; return p.persons.find(x => N(x.name) === n) || p.persons.filter(x => N(x.name).includes(n)).sort((a, b) => a.name.length - b.name.length)[0] || null; };
   if (p.kala.length) {
-    if (!kOk(mo.code)) { const k = kByName(mo.item); if (k) { mo.code = k.code; ch = true; } }
-    for (const [n, c] of Object.entries(mo.itemMap)) if (!kOk(c)) { const a = MORGH_AUTO.items.find(x => N(x[0]) === n); const k = kByName(n) || (a && null); if (k) { mo.itemMap[n] = k.code; ch = true; } }
+    if (!kOk(mo.code)) { const k = kByBcode(mo.code) || kByName(mo.item); if (k) { mo.code = k.code; ch = true; } }
+    for (const [n, c] of Object.entries(mo.itemMap)) if (!kOk(c)) { const a = MORGH_AUTO.items.find(x => N(x[0]) === n); const k = kByBcode(c) || kByName(n) || (a && null); if (k) { mo.itemMap[n] = k.code; ch = true; } }
   }
   if (p.persons.length) {
     if (!pOk(mo.custBid)) { const x = pByName(mo.custName); if (x) { mo.custBid = x.code; ch = true; } }
@@ -2656,7 +2658,7 @@ function renderMorgh() {
   const tf = (l, k, cls = 'sm') => field(l, () => mo[k], v => { mo[k] = v === '' ? '' : (isNaN(+Core.digits(v).replace(/,/g, '')) ? v : +Core.digits(v).replace(/,/g, '')); }, { cls, after: renderMorgh });
   const nx = p.sales.next;
   top.append(h('details', { class: 'sec', open: MOR.set || undefined, ontoggle: e => { MOR.set = e.target.open; } }, h('summary', {}, '⚙️ تنظیمات فاکتور مرغ'),
-    h('div', { class: 'row' }, tf('کالای نوید (قیمت روز)', 'item', ''), tf('کد کالای سکان', 'code'), tf('اسم مشتری واریزی‌ها', 'custName', ''), tf('کد مشتری', 'custBid'), tf('بابت', 'babat')),
+    h('div', { class: 'row' }, tf('کالای نوید (قیمت روز)', 'item', ''), tf('کد کالای سکان (همان کدی که در سکان می‌بینی)', 'code'), tf('اسم مشتری واریزی‌ها', 'custName', ''), tf('کد مشتری', 'custBid'), tf('بابت', 'babat')),
     h('div', { class: 'row' }, tf('واریزی از این مبلغ به بالا نگه داشته شود (تومان)', 'heldToman', ''), tf('واریزی کمتر از این مبلغ فاکتور نشود (تومان)', 'minToman', ''), tf('شناسه واحد کیلوگرم', 'unitId')),
     h('div', { class: 'row' }, ...[['doc', 'سند'], ['sh', 'فاکتور'], ['havale', 'حواله'], ['mabna', 'مبنا'], ['aghlamid', 'ردیف اقلام']]
       .map(([k, l]) => field(l, () => nx[k], v => { nx[k] = Core.digits(v); }, { cls: 'sm', after: renderMorgh, ph: String(sekanSalesNext()[k] ?? '') }))),
@@ -2666,7 +2668,7 @@ function renderMorgh() {
   morghResolve();
   const warn = [];
   if (!p.kala.length) warn.push('لیست کالای سکان نیست؛ «دریافت از سکان» را بزن.');
-  else if (!morghKala()) warn.push(`کالای ${mo.code} در لیست کالای سکان نیست؛ کد را در تنظیمات درست کن.`);
+  else if (!morghKala()) warn.push(`کالای ${mo.code} در لیست کالای سکان پیدا نشد. یک بار «دریافت از سکان» را بزن؛ اگر باز آمد، کد را در تنظیمات درست کن.`);
   if (!mo.navid.length) warn.push('اکسل فروش نوید وارد نشده.');
   if (!nextNums()) warn.push('شماره سند/فاکتور/حواله از سکان خوانده نشد؛ «دریافت از سکان» را بزن یا در تنظیمات دستی پر کن.');
   if (warn.length) top.append(h('div', { class: 'warn' }, ...warn.map(w => h('div', {}, '⚠ ' + w))));
