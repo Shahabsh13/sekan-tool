@@ -2305,12 +2305,19 @@ function newIron() {
 }
 const IR = () => { const p = P(); if (!p.iron) p.iron = newIron(); else { const d = newIron(); for (const k in d) if (!(k in p.iron)) p.iron[k] = d[k]; } return p.iron; };
 const tiersOf = ir => ir.tiers.map(t => ({ max: t.max ? +t.max : Infinity, n: +t.n }));
+// keep Navid prices: a new Excel replaces only the days it covers; other days stay (last 90 days kept)
+function mergeNavid(old, rows) {
+  const days = new Set(rows.map(r => r.date));
+  const all = (old || []).filter(r => !days.has(r.date)).concat(rows).sort((a, b) => a.date.localeCompare(b.date));
+  const last = all.length ? all[all.length - 1].date : '';
+  return all.filter(r => Math.abs(jDays(last, r.date)) <= 90);
+}
 async function importNavid(f) {
   const wb = XLSX.read(await f.arrayBuffer(), { type: 'array' });
   const rows = Iron.parseNavid(XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: '' }));
   if (!rows.length) throw new Error('ردیف فروشی در فایل نبود');
-  const ir = IR(); ir.navid = rows; ir.navidName = f.name; save(); renderIron();
-  toast(`${rows.length} ردیف فروش نوید (${rows[0].date} تا ${rows[rows.length - 1].date})`);
+  const ir = IR(); const had = ir.navid.length; ir.navid = mergeNavid(ir.navid, rows); ir.navidName = 'نوید'; save(); renderIron();
+  toast(`${rows.length} ردیف فروش نوید (${rows[0].date} تا ${rows[rows.length - 1].date})` + (had ? ` اضافه شد؛ کل: ${ir.navid[0].date} تا ${ir.navid[ir.navid.length - 1].date}` : ''));
 }
 function ironDeposits() {
   const b = B(), ir = IR();
@@ -2515,13 +2522,13 @@ async function importMorghNavid(f) {
   const rows = Iron.parseNavid(XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, raw: true, defval: '' }));
   if (!rows.length) throw new Error('ردیف فروشی در فایل نبود');
   rows.sort((a, b) => a.date.localeCompare(b.date));
-  const mo = MO(); mo.navid = rows; mo.navidName = f.name;
+  const mo = MO(); const had = mo.navid.length; mo.navid = mergeNavid(mo.navid, rows); mo.navidName = 'نوید';
   if (!mo.comps.length) { // suggest companies once: Navid customers whose name has a company word
     const words = (B().rules.company || []).map(Core.norm).filter(Boolean);
     mo.comps = [...new Set(rows.map(r => r.cust))].filter(c => words.some(w => c.includes(w)) && !morghIgnored(c));
   }
   morghAuto(); save(); renderMorgh();
-  toast(`${rows.length} ردیف فروش نوید (${rows[0].date} تا ${rows[rows.length - 1].date})`);
+  toast(`${rows.length} ردیف فروش نوید (${rows[0].date} تا ${rows[rows.length - 1].date})` + (had ? ` اضافه شد؛ کل: ${mo.navid[0].date} تا ${mo.navid[mo.navid.length - 1].date}` : ''));
 }
 function morghTable() { const mo = MO(); return Morgh.dailyPrices(mo.navid, mo.item); }
 function morghKala() { const mo = MO(); return P().kala.find(k => k.code == mo.code) || null; }
