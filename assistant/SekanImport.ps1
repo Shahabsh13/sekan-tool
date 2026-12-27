@@ -26,7 +26,10 @@ function Front { try { $h = [M]::GetForegroundWindow(); $q = [uint32]0; [void][M
     if ($q -ne [uint32]$p.Id) { [void][M]::SetForegroundWindow([IntPtr]$main.Current.NativeWindowHandle); Start-Sleep -Milliseconds 300; Log 'note: Sekan was not in front - brought it back.' } } catch {} }
 function Keys($k) { Front; [System.Windows.Forms.SendKeys]::SendWait($k) }
 function WaitFor($sec, [scriptblock]$sb, $ms = 250) { $t = Get-Date; do { $r = $null; try { $r = & $sb } catch {}; if ($r) { return $r }; Start-Sleep -Milliseconds $ms } while (((Get-Date) - $t).TotalSeconds -lt $sec); return $null }
-function Alive($e) { if (-not $e) { return $false }; try { $null = $e.Current.Name; return (-not $e.Current.IsOffscreen) } catch { return $false } }
+Add-Type 'using System; using System.Runtime.InteropServices; public class W32 { [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h); }' -ErrorAction SilentlyContinue
+# a closed window can still answer UIA with empty values: trust the real window handle, else an empty rectangle means gone
+function Alive($e) { if (-not $e) { return $false }; try { $h = [int64]$e.Current.NativeWindowHandle; if ($h -ne 0) { return [W32]::IsWindowVisible([IntPtr]$h) }
+    $r = $e.Current.BoundingRectangle; if ($r.IsEmpty -or $r.Width -lt 1) { return $false }; return (-not $e.Current.IsOffscreen) } catch { return $false } }
 $script:cache = @{}
 function Cached($key, [scriptblock]$sb) { $e = $script:cache[$key]; if (Alive $e) { return $e }; $e = & $sb; $script:cache[$key] = $e; return $e }
 function FileAmt($f) { try { $t = [IO.File]::ReadAllText($f); $s = [decimal]0
@@ -65,6 +68,13 @@ function NameDate($f) { $n = EnDig ([IO.Path]::GetFileNameWithoutExtension($f));
   return ('{0:0000}/{1:00}/{2:00}' -f $y, $mo, $d) }
 function DocDate($f) { if ($Kind -eq 'prod') { return NameDate $f } else { return FileDate $f } }
 function Dialogs($procId) { return @($AE::RootElement.FindAll($TS::Children, (New-Object System.Windows.Automation.PropertyCondition($AE::ProcessIdProperty, $procId))) | Where-Object { $_.Current.ClassName -eq '#32770' }) }
+function WinOf($e) { $x = $e; for ($k = 0; $k -lt 15 -and $x; $k++) { try { if ($x.Current.ControlType.ProgrammaticName -eq 'ControlType.Window') { return $x } } catch { return $null }; $x = $TW.GetParent($x) }; return $null }
+function SameEl($a, $b) { if (-not $a -or -not $b) { return $false }; try { return [System.Windows.Automation.Automation]::Compare($a, $b) } catch { return $false } }
+# popup windows only: native UIA search for Window elements (fast), never the main window or the open form (no slow full-tree walk, no grid)
+function PopWins { $o = New-Object System.Collections.Generic.List[object]; $wc = New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty, [System.Windows.Automation.ControlType]::Window)
+  $c = @(); try { $c += @($AE::RootElement.FindAll($TS::Children, (New-Object System.Windows.Automation.PropertyCondition($AE::ProcessIdProperty, $p.Id)))) } catch {}
+  try { $c += @($main.FindAll($TS::Descendants, $wc)) } catch {}
+  foreach ($w in $c) { if ((SameEl $w $main) -or (SameEl $w $form)) { continue }; try { if ($w.Current.IsOffscreen) { continue } } catch { continue }; $o.Add($w) }; return $o }
 function MsgText($d) { return ((All $d | Where-Object { $_.Current.ControlType.ProgrammaticName -eq 'ControlType.Text' } | ForEach-Object { $_.Current.Name }) -join ' ') }
 
 $p = Get-Process sokan -ErrorAction SilentlyContinue | Select-Object -First 1
@@ -104,8 +114,8 @@ while ($n -lt $Max) {
     Press $rd
     $dlg = WaitFor 6 { All $form | Where-Object { $_.Current.Name -eq 'فایل های موقت' } | Select-Object -First 1 } 300 }
   if (-not $dlg -and $n -gt 0) {   # a late popup may still be open: confirm it, find the buttons again, retry once
-    for ($r = 0; $r -lt 3; $r++) { $wins = @($main) + @($AE::RootElement.FindAll($TS::Children, (New-Object System.Windows.Automation.PropertyCondition($AE::ProcessIdProperty, $p.Id))))
-      $pb = PopupBtn $wins; if (-not $pb) { break }; Log "Info (late): $($pb[1])  -> $(Nm $pb[0])"; Press $pb[0]; Start-Sleep 1 }
+    for ($r = 0; $r -lt 3; $r++) { $pb = PopupBtn (PopWins); if (-not $pb) { break }; Log "Info (late): $($pb[1])  -> $(Nm $pb[0])"; Press $pb[0]
+      if ($pb[2]) { [void](WaitFor 5 { -not (Alive $pb[2]) } 200) } else { Start-Sleep 1 } }
     $script:cache = @{}; $form = Cached 'form' { FindForm }
     if ($form) { $rd = Cached 'read' { All $form | Where-Object { $x = Nm $_; $x -like '*خواندن*موقت*' } | Select-Object -First 1 }
       if ($rd) { Log 'Retry «خواندن فایل موقت».'; Press $rd; $dlg = WaitFor 8 { All $form | Where-Object { $_.Current.Name -eq 'فایل های موقت' } | Select-Object -First 1 } 300 } } }
@@ -174,9 +184,9 @@ while ($n -lt $Max) {
   # «کالای مصرفی منفی شده است. عملیات را ادامه می دهید؟» (custom window, بله/خیر)
   $negN = 0
   for ($i = 0; $i -lt 8; $i++) { $neg = $null
-    $wins = @($main) + @($AE::RootElement.FindAll($TS::Children, (New-Object System.Windows.Automation.PropertyCondition($AE::ProcessIdProperty, $p.Id))))
+    $wins = PopWins
     foreach ($w in $wins) { $q = All $w | Where-Object { $_.Current.Name -like '*منفی شده*' } | Select-Object -First 1; if ($q) { $neg = $w; break } }
-    if (-not $neg) { if ($i -ge 3) { break }; Start-Sleep -Milliseconds 500; continue }
+    if (-not $neg) { if ($i -ge 1) { break }; Start-Sleep -Milliseconds 400; continue }
     $txt = Nm $q; Log "NEGATIVE: $txt"; Add-Content -Path (Join-Path $Dir 'negative.log') -Value ("{0:yyyy-MM-dd HH:mm} {1}  [{2}]" -f (Get-Date), $txt, $jd) -Encoding UTF8; RunRow $jd $Kind ($txt -replace ',', ' ') 0 'neg'
     if ($NegStop) { Log 'Stopped: negative stock (answer the question by hand).'; exit 5 }
     $yes = All $neg | Where-Object { (Nm $_) -eq 'بله' } | Select-Object -First 1
@@ -188,24 +198,26 @@ while ($n -lt $Max) {
       $r = Rect $x; if ($r.Width -gt 400 -and $r.Height -gt 150) { return ($r.Width -lt 1000) } }; return $false }
   function PopupBtn($wins) {
     foreach ($w in $wins) {
-      $q = All $w | Where-Object { $n = [string]$_.Current.Name; $n -like '*اعلام ثبت سند*' -or $n -like '*آخرین بهای خرید*' -or $n -like '*تعیین نشده*' } | Select-Object -First 1
-      if ($q) { $c = $q; for ($k = 0; $k -lt 5 -and $c; $k++) { $c = $TW.GetParent($c)
-          $b = All $c | Where-Object { (Nm $_) -like '*تایید*' -and (Nm $_) -notlike '*اعلام*' -and (Nm $_) -notlike '*آخرین*' } | Sort-Object { (Rect $_).Y } | Select-Object -First 1
-          if ($b) { return @($b, (Nm $q)) } } } }
+      $q = All $w | Where-Object { $n = [string]$_.Current.Name; $n.Length -lt 200 -and $n -notlike '*===*' -and $_.Current.ControlType.ProgrammaticName -notin @('ControlType.Edit','ControlType.Document') -and ($n -like '*اعلام ثبت سند*' -or $n -like '*آخرین بهای خرید*' -or $n -like '*تعیین نشده*') } | Select-Object -First 1
+      if ($q) { $pw = WinOf $q; if (-not $pw -or (SameEl $pw $form) -or (SameEl $pw $main)) { continue }
+        $b = All $pw | Where-Object { $nb = Nm $_; $nb.Length -lt 40 -and $nb -like '*تایید*' -and $nb -notlike '*اعلام*' -and $nb -notlike '*آخرین*' -and $nb -notlike '*حذف*' -and
+          ([math]::Abs((Rect $_).X - $fr9.X) -gt 40 -or [math]::Abs((Rect $_).Y - $fr9.Y) -gt 40) } | Sort-Object { (Rect $_).Y } | Select-Object -First 1
+        if ($b) { return @($b, (Nm $q), $pw) } } }
     if ($Kind -ne 'prod') { return $null }   # structure search only for production
     foreach ($w in $wins) {
       $b = All $w | Where-Object { (Nm $_) -like '*تایید*' -and (Nm $_) -notlike '*منتخب*' -and (Nm $_) -notlike '*حذف*' -and
         ([math]::Abs((Rect $_).X - $fr9.X) -gt 40 -or [math]::Abs((Rect $_).Y - $fr9.Y) -gt 40) -and (SmallWin $_) } | Select-Object -First 1
-      if ($b) { return @($b, '(popup)') } }
+      if ($b) { return @($b, '(popup)', (WinOf $b)) } }
     return $null }
   $seen = 0; $t1 = Get-Date
   while ($seen -lt 6) { try {
     $limit = $(if ($seen -gt 0) { $(if ($Kind -eq 'prod') { 3 } else { 1.5 }) } elseif ($Kind -eq 'prod') { 25 } else { 3 })
     if (((Get-Date) - $t1).TotalSeconds -gt $limit) { if ($seen -eq 0 -and $Kind -eq 'prod') { Log 'note: no «اعلام ثبت سند» seen' }; break }
-    $wins = @($main) + @($AE::RootElement.FindAll($TS::Children, (New-Object System.Windows.Automation.PropertyCondition($AE::ProcessIdProperty, $p.Id))))
-    $pb = PopupBtn $wins
-    if (-not $pb) { Start-Sleep -Milliseconds 400; continue }
-    Log "Info: $($pb[1])  -> $(Nm $pb[0])"; Press $pb[0]; Start-Sleep -Milliseconds 800; $seen++; $t1 = Get-Date
+    $pb = PopupBtn (PopWins)
+    if (-not $pb) { Start-Sleep -Milliseconds 300; continue }
+    Log "Info: $($pb[1])  -> $(Nm $pb[0])"; Press $pb[0]; $seen++
+    if ($pb[2] -and -not (WaitFor 5 { -not (Alive $pb[2]) } 200)) { Log 'Stopped: popup did not close after «تایید» - not pressing again.'; Shot 'popup'; exit 4 }
+    $t1 = Get-Date
   } catch { Log ("note: " + $_.Exception.Message + " (line " + $_.InvocationInfo.ScriptLineNumber + ")"); Start-Sleep 1 } }
   $t0 = Get-Date
   while (((Get-Date) - $t0).TotalSeconds -lt 20) {
@@ -215,7 +227,7 @@ while ($n -lt $Max) {
       if ($btns.Count -eq 1) { Press $btns[0] } else { Log 'Stopped: question after F9 - answer it by hand.'; Shot 'question'; exit 4 } }
     Start-Sleep -Milliseconds 500 }
   if ($Kind -eq 'prod') { [void](WaitFor 6 { -not (FindForm) } 400) }   # wait for «ترکیب و مونتاژ» to close; next loop opens it again (Alt+F9)
-  if ($Kind -eq 'sales') { $cl = WaitFor 6 { $v = NumNear $form 'جمع فاکتور'; ($v -ne $null -and $v -eq 0) } 400   # after save the form is empty again
+  if ($Kind -eq 'sales') { $cl = WaitFor 4 { $v = NumNear $form 'جمع فاکتور'; ($v -eq $null -or $v -eq 0 -or ($fv -ne $null -and $v -ne $fv)) } 300   # after save the form is empty again
     if (-not $cl) { Log 'WARN: «فروش» did not clear after F9 - check this invoice.'; Shot 'check'; RunRow $jd $Kind (Split-Path $f -Leaf) 0 'check' } }
   elseif (FindForm) { Log 'WARN: «ترکیب و مونتاژ» still open after F9 - check this document.'; Shot 'check'; RunRow $jd $Kind (Split-Path $f -Leaf) 0 'check' }
   if ($keys[$f]) { for ($i = 0; $i -lt 10; $i++) { try { [IO.File]::AppendAllText($DoneF, ("{0}`t{1}`t{2:yyyy-MM-dd HH:mm}`r`n" -f $keys[$f], $jd, (Get-Date)), (New-Object Text.UTF8Encoding($false))); break } catch { Start-Sleep -Milliseconds 100 } } }
