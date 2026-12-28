@@ -198,6 +198,7 @@ tr.fz td{background:#fff9db} tr.nw td{background:#e7f5ff} table.kh input,table.k
 <h4>۴. بخش تولید</h4>
 <ul>
 <li><b>لیست فرمول‌ها:</b> با دکمه «لیست فرمول‌ها» باز می‌شود. از اکسل آنالیز (ستون‌های «کد کالا»، «محصول»، «کالا»، «مقدار استاندارد»، «واحد سنجش»، «تاریخ موثر») وارد کن، فرمول جدید بساز، حذف کن، یا روی اسمش بزن و مقدارها و مواد را ویرایش کن.</li>
+<li><b>قیمت تمام‌شده:</b> در «لیست فرمول‌ها» و کارت‌های تولید، قیمت تمام‌شده از آخرین قیمت خرید هر ماده در سکان حساب می‌شود (دکمه «🔄 آخرین قیمت خرید از سکان»؛ SekanBridge نسخه ۷ لازم است). ماده‌ای که قیمت ندارد خالی می‌ماند؛ در ویرایش فرمول می‌توانی قیمت را دستی بنویسی یا عوض کنی (برچسب «دستی»؛ ↺ برمی‌گرداند به سکان). نیمه‌آماده‌ها از فرمول خودشان قیمت می‌گیرند.</li>
 <li><b>نیمه‌آماده‌ها و بازده:</b> فرمول‌هایی که خودشان ماده فرمول دیگری‌اند (سس‌ها، دیپ ماست…) برای یک پاتیل نوشته شده‌اند. «بازده» یعنی هر پاتیل چند گرم محصول می‌دهد؛ پیش‌فرض جمع وزن مواد است و بهتر است وزن واقعی را بنویسی.</li>
 <li><b>فروش ← تولید:</b> لیست کالاهایی که «تولید ندارد» زدی یا به فرمول دیگری وصل کردی؛ اگر اشتباه بود حذفش کن.</li>
 <li><b>مقدار برای یک عدد:</b> اگر روشن باشد، در فایل مقدار مواد برای یک واحد نوشته می‌شود (مثل نمونه سکان) و سکان در تعداد ضرب می‌کند.</li>
@@ -1336,7 +1337,7 @@ function newProfile(name) {
       units: { 'کیلوگرم': 1, 'سی سی': 2, 'گرم': 3, 'ورق': 4, 'بسته': 5, 'اسلایس': 6, 'کارتن': 7, 'عدد': 31 }, itemMap: {}, custMap: {}, weights: [], expenseCusts: ['قهوه و نبات پرسنلی'] },
     prod: newProd() };
 }
-function newProd() { return { recipes: [], itemMap: {}, prodMap: {}, yields: {}, salesMap: {}, next: { doc: '', build: '', use: '' }, perUnit: true }; }
+function newProd() { return { recipes: [], itemMap: {}, prodMap: {}, yields: {}, salesMap: {}, next: { doc: '', build: '', use: '' }, perUnit: true, prices: { sekan: {}, manual: {}, src: '', at: 0 } }; }
 let DB = (() => { try { return JSON.parse(localStorage.getItem(KEY)) || null; } catch { return null; } })();
 if (!DB || !DB.profiles) DB = { profiles: {}, active: '' };
 // v20: one set of settings per Sekan database (key 'db:<name>'); old profiles are re-keyed by their sekanDb
@@ -1913,6 +1914,7 @@ function openRecipes(opt = {}) {
   RS.open = null;
   if (opt.newName) RS.pendingNew = opt.newName;
   openModal('فرمول‌های تولید', recipesBody);
+  const x = PR(); if (P().sekanDb && Date.now() - (x.at || 0) > 3600e3) fetchPrices(true);
 }
 function recipesBody() {
   const p = P(), R = p.prod;
@@ -1932,10 +1934,12 @@ function recipesBody() {
         const rec = { name: k.name, unit: k.unit1, date: '', code: c, items: [] }; R.recipes.push(rec);
         if (pend && Core.norm(pend) !== Core.norm(k.name)) R.salesMap[Core.norm(pend)] = k.name;
         save(); RS.open = rec; renderModal(); } }, 'ساختن')),
-    ...searchTable(RS, ['محصول', 'اقلام', 'وضعیت', '', ''], () => recipeNames().map(n => {
-      const rec = Core.pickRecipe(R.recipes, n), res = Core.resolveRecipe(p, rec, true);
+    priceBar(),
+    ...searchTable(RS, ['محصول', 'اقلام', 'وضعیت', 'قیمت تمام‌شده (ریال)', '', ''], () => recipeNames().map(n => {
+      const rec = Core.pickRecipe(R.recipes, n), res = Core.resolveRecipe(p, rec, true), cst = recipeCost(p, rec, true);
       return { text: Core.norm(n + ' ' + (rec.pos || '')), cells: [h('a', { href: '#', onclick: e => { e.preventDefault(); RS.open = rec; renderModal(); } }, n, res.semi ? h('span', { class: 'tag' }, 'نیمه‌آماده') : ''),
         rec.items.length, res.ok ? h('span', { class: 'ok' }, '✓') : h('span', { class: 'bad' }, '⚠ ' + (res.perr || `${res.items.filter(x => x.err).length} ماده`)),
+        costCell(cst),
         h('button', { onclick: () => { RS.open = rec; renderModal(); } }, '✎ ویرایش'),
         h('button', { class: 'x', title: 'حذف', onclick: () => { if (!confirm(`فرمول «${n}» حذف شود؟`)) return; R.recipes = R.recipes.filter(r => Core.norm(r.name) !== Core.norm(n)); save(); renderModal(); } }, '✕')] };
     })));
@@ -1955,14 +1959,76 @@ function recipeEditor(p, rec) {
       h('label', { class: 'fld' }, h('span', {}, 'کد صندوق'), h('input', { class: 'sm', value: rec.pos || '', onchange: e => { rec.pos = Core.digits(e.target.value).trim(); save(); } })),
       h('button', { class: 'danger', onclick: () => { if (!confirm(`فرمول «${rec.name}» حذف شود؟`)) return; R.recipes = R.recipes.filter(r => r !== rec); RS.open = null; save(); renderModal(); } }, 'حذف فرمول')),
     res.semi ? h('p', { class: 'muted' }, `این نیمه‌آماده است؛ مقدارها برای یک پاتیل. بازده: ${res.semi.yield} گرم (در تنظیمات تولید قابل تغییر).`) : null,
-    listTable(['ماده اولیه', 'کالای سکان', res.semi ? 'مقدار در پاتیل' : 'مقدار برای یک عدد', 'واحد', ''], res.items.map((x, i) => [x.name,
+    (() => { RS.cost = recipeCost(p, rec, true); return null; })(),
+    listTable(['ماده اولیه', 'کالای سکان', res.semi ? 'مقدار در پاتیل' : 'مقدار برای یک عدد', 'واحد', 'فی (ریال)', 'مبلغ (ریال)', ''], res.items.map((x, i) => [x.name,
       x.k ? `${x.k.code} - ${x.k.name}` : h('span', {}, h('small', { class: 'bad' }, x.err + ' '), h('input', { list: 'dlKala', class: 'pick', placeholder: 'انتخاب…', onchange: e => { const c = codeOf(e.target.value); if (!c) return; R.itemMap[Core.norm(x.name)] = c; save(); toast('در همه فرمول‌ها اعمال شد'); renderModal(); } })),
       h('input', { class: 'date', value: x.qty, onchange: e => { const v = Core.num(e.target.value); if (!(v > 0)) return toast('مقدار نامعتبر', 1); rec.items[i].qty = v; save(); renderModal(); } }),
       x.uwarn ? h('span', { class: 'uw', title: x.uwarn }, '⚠ ' + x.k.unit1) : (x.k ? x.k.unit1 : x.unit),
+      priceInput(RS.cost.lines[i]), RS.cost.lines[i].amt > 0 ? fmt(RS.cost.lines[i].amt) : h('span', { class: 'muted' }, '—'),
       h('button', { class: 'x', onclick: () => { rec.items.splice(i, 1); save(); renderModal(); } }, '✕')])),
+    costBox(RS.cost), priceBar(),
     h('div', { class: 'addrow' }, h('b', {}, '+ ماده: '), kI, qI,
       h('button', { class: 'primary', onclick: () => { const c = codeOf(kI.value), q = Core.num(qI.value); const k = p.kala.find(x => x.code === c); if (!k || !(q > 0)) return toast('کالا و مقدار را درست وارد کن', 1);
         rec.items.push({ name: k.name, unit: k.unit1, qty: q, code: c }); save(); renderModal(); setTimeout(() => { const el = $('#modal .addrow .pick'); if (el) el.focus(); }, 30); } }, 'افزودن')));
+}
+
+// ---- cost price (قیمت تمام‌شده): last purchase price from Sekan (via SekanBridge /prices) + manual prices ----
+function PR() { const R = P().prod; const x = R.prices = R.prices || {}; x.sekan = x.sekan || {}; x.manual = x.manual || {}; return x; }
+function unitPrice(code) { const x = PR(); if (x.manual[code] > 0) return { fi: +x.manual[code], src: 'manual' }; if (x.sekan[code] > 0) return { fi: +x.sekan[code], src: 'sekan' }; return null; }
+function recipeByCode(p, code) { for (const r of p.prod.recipes) { const k = Core.resolveKala(p, r.name, r.code, p.prod.prodMap).k; if (k && k.code === code) return r; } return null; }
+// raw=true: quantities as written (semi = one batch). perUnit = cost of one product unit (semi: one gram)
+function recipeCost(p, rec, raw, seen) {
+  seen = seen || new Set([rec]);
+  const res = Core.resolveRecipe(p, rec, raw); let total = 0, missing = 0;
+  const lines = res.items.map(x => {
+    let up = x.k ? unitPrice(x.k.code) : null;
+    if (!up && x.k) { const sr = recipeByCode(p, x.k.code); if (sr && !seen.has(sr)) { seen.add(sr); const c = recipeCost(p, sr, false, seen); seen.delete(sr); if (c.total > 0) up = { fi: c.perUnit, src: 'formula', part: c.missing > 0 }; } }
+    const amt = up ? up.fi * x.qty : 0; if (up) total += amt; else missing++; if (up && up.part) missing++;
+    return { x, code: x.k ? x.k.code : null, up, amt };
+  });
+  const y = raw && res.semi && res.semi.yield > 0 ? res.semi.yield : 1;
+  return { lines, total, missing, semi: res.semi, perUnit: total / y, n: lines.length };
+}
+const PSRC = { manual: 'دستی', sekan: 'سکان', formula: 'از فرمول' };
+function priceInput(l) {
+  if (!l.code) return h('span', { class: 'muted' }, '—');
+  const x = PR(), man = x.manual[l.code] > 0;
+  const inp = h('input', { class: 'date', style: 'width:110px', value: l.up ? String(+(+l.up.fi).toFixed(l.up.fi < 100 ? 3 : 0)) : '', placeholder: 'خالی', title: 'قیمت هر ' + (l.x.k.unit1 || 'واحد') + ' (ریال)؛ خالی کنی قیمت دستی پاک می‌شود',
+    onchange: e => { const v = Core.num(e.target.value); if (String(e.target.value).trim() === '') delete x.manual[l.code]; else if (v > 0) x.manual[l.code] = v; else return toast('قیمت نامعتبر', 1); save(); renderModal(); renderProd(); } });
+  return h('span', {}, inp, ' ', l.up ? h('small', { class: l.up.src === 'manual' ? 'tag' : 'muted', title: l.up.part ? 'بعضی مواد این نیمه‌آماده قیمت ندارند' : '' }, PSRC[l.up.src] + (l.up.part ? ' ⚠' : '')) : h('small', { class: 'bad' }, 'بدون قیمت'),
+    man && x.sekan[l.code] > 0 ? h('button', { class: 'x', title: `برگشت به قیمت سکان (${fmt(x.sekan[l.code])})`, onclick: () => { delete x.manual[l.code]; save(); renderModal(); renderProd(); } }, '↺') : null);
+}
+function costCell(c) {
+  if (!c.n) return h('span', { class: 'muted' }, '—');
+  if (!c.total) return h('small', { class: 'bad' }, 'بدون قیمت');
+  const v = c.semi ? fmt(c.perUnit * 1000) + ' /کیلو' : fmt(c.perUnit);
+  return c.missing ? h('span', { class: 'muted', title: `${c.missing} ماده قیمت ندارد` }, '⚠ ' + v) : h('b', {}, v);
+}
+function costBox(c) {
+  if (!c.n) return null;
+  return h('div', { class: 'summary' },
+    c.semi ? h('span', {}, 'قیمت تمام‌شده هر پاتیل: ', h('b', {}, fmt(c.total)), ' ریال · هر کیلو ', h('b', {}, fmt(c.perUnit * 1000)))
+      : h('span', {}, 'قیمت تمام‌شده هر عدد: ', h('b', {}, fmt(c.total)), ' ریال'),
+    c.missing ? h('span', { class: 'bad' }, `⚠ ${c.missing} ماده قیمت ندارد؛ جمع ناقص است`) : h('span', { class: 'ok' }, '✓ همه مواد قیمت دارند'));
+}
+function priceBar() {
+  const x = PR(), n = Object.keys(x.sekan).length, m = Object.keys(x.manual).length;
+  return h('div', { class: 'row' }, h('button', { onclick: () => fetchPrices() }, '🔄 آخرین قیمت خرید از سکان'),
+    h('small', { class: 'muted' }, x.at ? `${n} قیمت از سکان (${x.src === 'BuyPrice1' ? 'قیمت خرید کارت کالا' : 'آخرین فاکتور خرید'}) · ${new Date(x.at).toLocaleString('fa-IR')}` : 'هنوز قیمتی از سکان خوانده نشده', m ? ` · ${m} قیمت دستی` : ''),
+    m ? h('button', { class: 'danger', onclick: () => { if (!confirm(`${m} قیمت دستی پاک شود؟`)) return; x.manual = {}; save(); renderModal(); renderProd(); } }, 'پاک کردن قیمت‌های دستی') : null);
+}
+async function fetchPrices(quiet) {
+  const p = P(); if (!p.sekanDb) { if (!quiet) toast('اول بالای صفحه دفتر سکان را انتخاب کن', 1); return; }
+  if (!(await ensureBridge(quiet))) return;
+  if (BRIDGE_V < 7) { if (!quiet) toast('برای خواندن قیمت‌ها SekanBridge جدید را یک بار نصب کن (⬇ دانلود SekanBridge، بعد install.bat)', 1); return; }
+  try {
+    const d = await (await fetch(`http://localhost:8765/prices?db=${encodeURIComponent(p.sekanDb)}`, { cache: 'no-store' })).json();
+    if (!d.ok) throw new Error(d.error || '؟');
+    const x = PR(); x.sekan = {}; for (const r of d.prices || []) if (+r.fi > 0) x.sekan[+r.code] = +r.fi;
+    x.src = d.source || ''; x.at = Date.now(); save();
+    if (!quiet) toast(`${Object.keys(x.sekan).length} قیمت از سکان خوانده شد`);
+  } catch (e) { if (!quiet) toast('خواندن قیمت از سکان ناموفق بود: ' + e.message, 1); return; }
+  if (MODAL) renderModal(); renderProd();
 }
 
 // ---- smart search for Sekan items/persons (replaces the browser's datalist, which misses ي/ی and ك/ک) ----
@@ -2105,7 +2171,10 @@ function prodCard(o) {
       : h('label', {}, 'تعداد ', h('input', { class: 'date pqty', value: it.qty, onchange: e => { const v = Core.num(e.target.value); if (!(v > 0)) { toast('تعداد نامعتبر', 1); e.target.value = it.qty; return; } it.qty = v; renderProd(); } })),
     h('label', {}, 'تاریخ ', h('input', { class: 'date', value: o.date, onchange: e => { const v = e.target.value.trim(); if (v && !Core.parseJ(v)) { toast('تاریخ نامعتبر', 1); e.target.value = o.date; return; } it.date = v ? Core.jStr(Core.parseJ(v).j) : ''; renderProd(); } })),
     h('button', { class: 'x', title: 'حذف از لیست', onclick: () => { PROD.list.splice(PROD.list.indexOf(it), 1); renderProd(); } }, '✕'));
+  const cst = res.rec ? recipeCost(P(), res.rec, false) : null;
   const foot = h('div', { class: 'cfoot' },
+    cst && cst.total ? h('small', { class: cst.missing ? 'muted' : '', title: cst.missing ? `${cst.missing} ماده قیمت ندارد` : '' }, (cst.missing ? '⚠ ' : '') + 'قیمت تمام‌شده: ',
+      h('b', {}, res.semi ? fmt(cst.perUnit * 1000) + ' هر کیلو' : fmt(cst.perUnit) + ' هر عدد'), ' · کل ', h('b', {}, fmt(cst.perUnit * it.qty)), ' ریال') : null,
     o.nums ? null : h('small', { class: 'bad' }, 'تا رفع ایراد، فایل ساخته نمی‌شود'),
     h('small', { class: 'muted' }, perUnit ? 'در فایل: مقدار برای یک عدد (سکان ضرب می‌کند)' : 'در فایل: مقدار کل'),
     h('button', { disabled: !o.nums, onclick: () => { try { const f = prodFile(o); download(f.name, f.xml); } catch (e) { toast(e.message, 1); } } }, 'دانلود'));
