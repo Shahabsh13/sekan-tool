@@ -586,12 +586,14 @@ const Core = (() => {
     const ok = vs.filter(v => !v.date || !d || v.date <= d);
     return ok.length ? ok[ok.length - 1] : vs[vs.length - 1];
   }
+  const KBN = new WeakMap(); // kala list -> normalized name index
   function resolveKala(P, name, code, map) {
     const kByCode = P._kByCode || (P._kByCode = new Map(P.kala.map(k => [k.code, k])));
     if (code) { const k = kByCode.get(+code); return k ? { k } : { err: 'کد ' + code + ' در لیست کالا نیست' }; }
     const n = norm(name);
     if (map && map[n]) { const k = kByCode.get(+map[n]); return k ? { k } : { err: 'کد ' + map[n] + ' در لیست کالا نیست' }; }
-    const hits = P.kala.filter(k => norm(k.name) === n);
+    let idx = KBN.get(P.kala); if (!idx || idx._n !== P.kala.length) { idx = new Map(); idx._n = P.kala.length; for (const k of P.kala) { const kn = norm(k.name); (idx.get(kn) || idx.set(kn, []).get(kn)).push(k); } KBN.set(P.kala, idx); }
+    const hits = idx.get(n) || [];
     if (hits.length === 1) return { k: hits[0] };
     return { err: hits.length ? 'چند کالا با این اسم' : 'در سکان پیدا نشد' };
   }
@@ -1919,7 +1921,7 @@ function openRecipes(opt = {}) {
   const x = PR(); if (P().sekanDb && Date.now() - (x.at || 0) > 3600e3) fetchPrices(true);
 }
 function recipesBody() {
-  const p = P(), R = p.prod;
+  const p = P(), R = p.prod; CM = new Map();
   if (RS.open) return recipeEditor(p, RS.open);
   const pick = h('input', { list: 'dlKala', placeholder: 'محصول از لیست کالای سکان…', class: 'pick', value: '' });
   const from = h('select', { title: 'مواد یک فرمول دیگر کپی شود (بعد ویرایشش کن)' }, h('option', { value: '' }, '— فرمول خالی —'), ...recipeNames().map(n => h('option', { value: n }, 'کپی از: ' + n)));
@@ -1954,11 +1956,13 @@ function recipesBody() {
 function recipeEditor(p, rec) {
   const R = p.prod, res = Core.resolveRecipe(p, rec, true);
   if (!R.recipes.includes(rec)) { RS.open = null; return recipesBody(); }
-  const kI = h('input', { list: 'dlKala', placeholder: 'ماده اولیه از سکان…', class: 'pick' }), qI = h('input', { placeholder: 'مقدار', class: 'date' });
+  let addB; const uL = h('b', { class: 'muted', style: 'min-width:40px' }, '');
+  const kI = h('input', { list: 'dlKala', placeholder: 'ماده اولیه از سکان… (بنویس، Enter)', class: 'pick', onchange: () => { const k = p.kala.find(x => x.code === codeOf(kI.value)); uL.textContent = k ? k.unit1 : ''; if (k) setTimeout(() => qI.focus(), 30); } }),
+    qI = h('input', { placeholder: 'مقدار', class: 'date', onkeydown: e => { if (e.key === 'Enter') { e.preventDefault(); addB.click(); } } });
   return h('div', {},
     h('div', { class: 'row' }, h('button', { onclick: () => { RS.open = null; renderModal(); } }, '→ بازگشت به لیست'),
       h('b', {}, '✎ ' + rec.name), res.semi ? h('span', { class: 'tag' }, 'نیمه‌آماده') : null,
-      res.product ? h('span', {}, h('small', { class: 'muted' }, `کالای سکان: ${res.product.code} - ${res.product.name} `), h('input', { list: 'dlKala', class: 'pick', style: 'width:180px', placeholder: 'تغییر کالای سکان…', onchange: e => { const c = codeOf(e.target.value); const k = p.kala.find(x => x.code === c); if (!k) return; if (recipeNames().some(n => Core.norm(n) === Core.norm(k.name) && Core.norm(n) !== Core.norm(rec.name))) return toast('این کالا فرمول دیگری دارد', 1); const old = rec.name; for (const r of R.recipes) if (Core.norm(r.name) === Core.norm(old)) { r.name = k.name; r.code = c; r.unit = k.unit1; } for (const [sk, v] of Object.entries(R.salesMap)) if (v === old) R.salesMap[sk] = k.name; save(); toast('فرمول به «' + k.name + '» وصل شد'); renderModal(); renderProd(); } })) : h('span', {}, h('small', { class: 'bad' }, 'محصول در سکان پیدا نشد: '),
+      res.product ? h('span', {}, h('small', { class: 'muted' }, `کالای سکان: ${res.product.code} - ${res.product.name} `), h('input', { list: 'dlKala', class: 'pick', style: 'width:180px', placeholder: 'تغییر کالای سکان…', onchange: e => { const c = codeOf(e.target.value); const k = p.kala.find(x => x.code === c); if (!k) return; if (recipeNames().some(n => Core.norm(n) === Core.norm(k.name) && Core.norm(n) !== Core.norm(rec.name))) return toast('این کالا فرمول دیگری دارد', 1); const old = rec.name; for (const r of R.recipes) if (Core.norm(r.name) === Core.norm(old)) { r.name = k.name; r.code = c; r.unit = k.unit1; } for (const [sk, v] of Object.entries(R.salesMap)) if (v === old) R.salesMap[sk] = k.name; RBC = null; save(); toast('فرمول به «' + k.name + '» وصل شد'); renderModal(); renderProd(); } })) : h('span', {}, h('small', { class: 'bad' }, 'محصول در سکان پیدا نشد: '),
         h('input', { list: 'dlKala', class: 'pick', placeholder: 'انتخاب محصول…', onchange: e => { const c = codeOf(e.target.value); if (!c) return; rec.code = c; save(); renderModal(); } })),
       h('label', { class: 'fld' }, h('span', {}, 'تاریخ موثر'), h('input', { class: 'date', value: rec.date || '', onchange: e => { const v = e.target.value.trim(); if (v && !Core.parseJ(v)) return toast('تاریخ نامعتبر', 1); rec.date = v ? Core.jStr(Core.parseJ(v).j) : ''; save(); } })),
       h('label', { class: 'fld' }, h('span', {}, 'کد صندوق'), h('input', { class: 'sm', value: rec.pos || '', onchange: e => { rec.pos = Core.digits(e.target.value).trim(); save(); } })),
@@ -1972,22 +1976,30 @@ function recipeEditor(p, rec) {
       priceInput(RS.cost.lines[i]), RS.cost.lines[i].amt > 0 ? fmt(RS.cost.lines[i].amt) : h('span', { class: 'muted' }, '—'),
       h('button', { class: 'x', onclick: () => { rec.items.splice(i, 1); save(); renderModal(); } }, '✕')])),
     costBox(RS.cost), priceBar(),
-    h('div', { class: 'addrow' }, h('b', {}, '+ ماده: '), kI, qI,
-      h('button', { class: 'primary', onclick: () => { const c = codeOf(kI.value), q = Core.num(qI.value); const k = p.kala.find(x => x.code === c); if (!k || !(q > 0)) return toast('کالا و مقدار را درست وارد کن', 1);
-        rec.items.push({ name: k.name, unit: k.unit1, qty: q, code: c }); save(); renderModal(); setTimeout(() => { const el = $('#modal .addrow .pick'); if (el) el.focus(); }, 30); } }, 'افزودن')));
+    h('div', { class: 'addrow' }, h('b', {}, '+ ماده: '), kI, qI, uL,
+      addB = h('button', { class: 'primary', onclick: () => { const c = codeOf(kI.value), q = Core.num(qI.value); const k = p.kala.find(x => x.code === c); if (!k || !(q > 0)) return toast('کالا و مقدار را درست وارد کن', 1);
+        const ex = rec.items.find(x => x.code === c || Core.norm(x.name) === Core.norm(k.name)); if (ex) { ex.qty = +(ex.qty + q).toFixed(6); toast(`به مقدار «${k.name}» اضافه شد`); } else rec.items.push({ name: k.name, unit: k.unit1, qty: q, code: c }); save(); renderModal(); setTimeout(() => { const el = $('#modal .addrow .pick'); if (el) el.focus(); }, 30); } }, 'افزودن')));
 }
 
 // ---- cost price (قیمت تمام‌شده): last purchase price from Sekan (via SekanBridge /prices) + manual prices ----
 function PR() { const R = P().prod; const x = R.prices = R.prices || {}; x.sekan = x.sekan || {}; x.manual = x.manual || {}; return x; }
 function unitPrice(code) { const x = PR(); if (x.manual[code] > 0) return { fi: +x.manual[code], src: 'manual' }; if (x.sekan[code] > 0) return { fi: +x.sekan[code], src: 'sekan' }; return null; }
-function recipeByCode(p, code) { for (const r of p.prod.recipes) { const k = Core.resolveKala(p, r.name, r.code, p.prod.prodMap).k; if (k && k.code === code) return r; } return null; }
+let RBC = null, CM = null; // product-code -> recipe index; per-render cost memo
+function recipeByCode(p, code) {
+  const R = p.prod, sig = R.recipes.length + '|' + JSON.stringify(R.prodMap);
+  if (!RBC || RBC.r !== R.recipes || RBC.k !== p.kala || RBC.sig !== sig) {
+    const map = new Map(); for (const r of R.recipes) { const k = Core.resolveKala(p, r.name, r.code, R.prodMap).k; if (k && !map.has(k.code)) map.set(k.code, r); }
+    RBC = { r: R.recipes, k: p.kala, sig, map };
+  }
+  return RBC.map.get(code) || null;
+}
 // raw=true: quantities as written (semi = one batch). perUnit = cost of one product unit (semi: one gram)
 function recipeCost(p, rec, raw, seen) {
   seen = seen || new Set([rec]);
   const res = Core.resolveRecipe(p, rec, raw); let total = 0, missing = 0;
   const lines = res.items.map(x => {
     let up = x.k ? unitPrice(x.k.code) : null;
-    if (!up && x.k) { const sr = recipeByCode(p, x.k.code); if (sr && !seen.has(sr)) { seen.add(sr); const c = recipeCost(p, sr, false, seen); seen.delete(sr); if (c.total > 0) up = { fi: c.perUnit, src: 'formula', part: c.missing > 0 }; } }
+    if (!up && x.k) { const sr = recipeByCode(p, x.k.code); if (sr && !seen.has(sr)) { seen.add(sr); const c = CM && CM.has(sr) ? CM.get(sr) : recipeCost(p, sr, false, seen); if (CM) CM.set(sr, c); seen.delete(sr); if (c.total > 0) up = { fi: c.perUnit, src: 'formula', part: c.missing > 0 }; } }
     const amt = up ? up.fi * x.qty : 0; if (up) total += amt; else missing++; if (up && up.part) missing++;
     return { x, code: x.k ? x.k.code : null, up, amt };
   });
@@ -2125,7 +2137,7 @@ function prodFile(o) {
   return { name: `${safe(filePrefix())}_MixBuildFrmBuild1_${safe(Core.jLabel(d.j))}_${safe(o.res.product.name)}_${o.it.qty}.Foxml`, xml };
 }
 function renderProd() {
-  const root = $('#prodBody'); if (!root) return; root.innerHTML = '';
+  const root = $('#prodBody'); if (!root) return; root.innerHTML = ''; CM = new Map();
   if (P().sekanDb && PROD.list.length && !PROD.pfetch && Date.now() - (PR().at || 0) > 3600e3) { PROD.pfetch = 1; setTimeout(() => fetchPrices(true), 50); }
   const prof = P(); kalaOptions();
   $('#prodClear').hidden = !PROD.list.length && !(PROD.unmatched && PROD.unmatched.length);
