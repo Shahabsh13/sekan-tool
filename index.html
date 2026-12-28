@@ -1463,7 +1463,7 @@ function syncState() {
   el.onclick = () => connDlg(st);
 }
 function connDlg(st) {
-  const zip = h('a', { class: 'btn primary', style: 'color:#fff;text-decoration:none', href: 'SekanBridge.zip', download: 'SekanBridge.zip' }, '⬇ دانلود SekanBridge');
+  const zip = h('a', { class: 'btn primary', style: 'color:#fff;text-decoration:none', href: 'SekanBridge.zip?v=' + Date.now(), download: 'SekanBridge.zip' }, '⬇ دانلود SekanBridge');
   const steps = h('ol', {}, h('li', {}, 'فایل را دانلود کن و از حالت فشرده دربیاور.'), h('li', {}, 'روی install.bat دوبار بزن. فقط یک بار رمز ادمین SQL سکان (مثلاً sa) را می‌پرسد؛ ذخیره نمی‌شود.'), h('li', {}, 'این صفحه را رفرش کن.'));
   const M = {
     off: ['SekanBridge روی این کامپیوتر وصل نیست', 'اگر قبلاً نصبش کرده‌ای، «دوباره امتحان کن» را بزن. اگر نه، یک بار نصبش کن:', true],
@@ -2504,7 +2504,7 @@ function ironSection(money) {
     h('textarea', { rows: 5, onchange: e => { const t = []; for (const line of e.target.value.split('\n')) { const m = Core.digits(line).replace(/,/g, '').split('='); if (m.length === 2 && +m[1] > 0) t.push({ max: +m[0] || 0, n: +m[1] }); } if (t.length) { ir.tiers = t; save(); renderIron(); } } },
       ir.tiers.map(t => `${t.max || 0}=${t.n}`).join('\n')),
     h('p', { class: 'muted' }, 'شماره‌های بعدی از سکان خوانده می‌شود (هر کدام بزرگ‌تر بود، همان). اینجا فقط اگر خواستی بالاتر شروع شود پر کن:'),
-    (() => { const s = sekanSalesNext(), miss = ['doc', 'havale'].filter(k => s[k] === null); return p.sekanAt && miss.length ? h('div', { class: 'row warnrow' }, h('span', {}, 'SekanBridge این کامپیوتر شماره سند و حواله را نمی‌خواند؛ نسخه جدیدش را نصب کن (install.bat):'), h('a', { class: 'btn', href: 'SekanBridge.zip', download: 'SekanBridge.zip' }, '⬇ SekanBridge جدید')) : null; })(),
+    (() => { const s = sekanSalesNext(), miss = ['doc', 'havale'].filter(k => s[k] === null); return p.sekanAt && miss.length ? h('div', { class: 'row warnrow' }, h('span', {}, 'SekanBridge این کامپیوتر شماره سند و حواله را نمی‌خواند؛ نسخه جدیدش را نصب کن (install.bat):'), h('a', { class: 'btn', href: 'SekanBridge.zip?v=' + Date.now(), download: 'SekanBridge.zip' }, '⬇ SekanBridge جدید')) : null; })(),
     h('div', { class: 'row' }, ...[['doc', 'سند'], ['sh', 'فاکتور'], ['havale', 'حواله'], ['mabna', 'مبنا'], ['aghlamid', 'ردیف اقلام']]
       .map(([k, l]) => field(l, () => nx[k], v => { nx[k] = Core.digits(v); }, { cls: 'sm', after: renderIron, ph: String(sekanSalesNext()[k] ?? '') }))),
     nextNums() ? h('p', {}, `فاکتور اول با این شماره‌ها ساخته می‌شود: سند ${nextNums().doc} · فاکتور ${nextNums().sh} · حواله ${nextNums().havale} · مبنا ${nextNums().mabna} · ردیف ${nextNums().aghlamid}`) : null,
