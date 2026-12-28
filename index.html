@@ -1958,8 +1958,8 @@ function recipesBody() {
 function recipeEditor(p, rec) {
   const R = p.prod, res = Core.resolveRecipe(p, rec, true);
   if (!R.recipes.includes(rec)) { RS.open = null; return recipesBody(); }
-  let addB; const uL = h('b', { class: 'muted', style: 'min-width:40px' }, '');
-  const kI = h('input', { list: 'dlKala', placeholder: 'ماده اولیه از سکان… (بنویس، Enter)', class: 'pick', onchange: () => { const k = p.kala.find(x => x.code === codeOf(kI.value)); uL.textContent = k ? k.unit1 : ''; if (k) setTimeout(() => qI.focus(), 30); } }),
+  let addB; const uL = h('span', { class: 'tag', style: 'min-width:60px;text-align:center' }, 'واحد: —');
+  const kI = h('input', { list: 'dlKala', placeholder: 'ماده اولیه از سکان… (بنویس، Enter)', class: 'pick', onchange: () => { const k = p.kala.find(x => x.code === codeOf(kI.value)); uL.textContent = 'واحد: ' + (k ? k.unit1 : '—'); qI.placeholder = k ? `مقدار (${k.unit1})` : 'مقدار'; if (k) setTimeout(() => qI.focus(), 30); } }),
     qI = h('input', { placeholder: 'مقدار', class: 'date', onkeydown: e => { if (e.key === 'Enter') { e.preventDefault(); addB.click(); } } });
   return h('div', {},
     h('div', { class: 'row' }, h('button', { onclick: () => { RS.open = null; renderModal(); } }, '→ بازگشت به لیست'),
@@ -1983,7 +1983,7 @@ function recipeEditor(p, rec) {
       priceInput(RS.cost.lines[i]), RS.cost.lines[i].amt > 0 ? fmt(RS.cost.lines[i].amt) : h('span', { class: 'muted' }, '—'),
       h('button', { class: 'x', onclick: () => { rec.items.splice(i, 1); save(); renderModal(); } }, '✕')])),
     costBox(RS.cost), priceBar(),
-    h('div', { class: 'addrow' }, h('b', {}, '+ ماده: '), kI, qI, uL,
+    h('div', { class: 'addrow' }, h('b', {}, '+ افزودن ماده اولیه: '), kI, qI, uL,
       addB = h('button', { class: 'primary', onclick: () => { const c = codeOf(kI.value), q = Core.num(qI.value); const k = p.kala.find(x => x.code === c); if (!k || !(q > 0)) return toast('کالا و مقدار را درست وارد کن', 1);
         const ex = rec.items.find(x => x.code === c || Core.norm(x.name) === Core.norm(k.name)); if (ex) { ex.qty = +(ex.qty + q).toFixed(6); toast(`به مقدار «${k.name}» اضافه شد`); } else rec.items.push({ name: k.name, unit: k.unit1, qty: q, code: c }); save(); renderModal(); setTimeout(() => { const el = $('#modal .addrow .pick'); if (el) el.focus(); }, 30); } }, 'افزودن')));
 }
