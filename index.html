@@ -156,6 +156,7 @@ tr.fz td{background:#fff9db} tr.nw td{background:#e7f5ff} table.kh input,table.k
       <span class="sp"></span>
       <button id="fillSales">📥 پر کردن از فروش</button>
       <button id="fillNeg">📉 منفی‌های سکان</button>
+      <button id="prodRecipes" title="ساخت و ویرایش فرمول‌ها، وصل به کالاهای سکان">🧪 فرمول‌ها</button>
       <button id="prodPrices" title="آخرین قیمت خرید مواد از سکان، برای قیمت تمام‌شده">💲 قیمت‌ها از سکان</button>
       <button id="prodClear" class="danger" hidden>🗑 پاک کردن لیست</button>
     </div>
@@ -198,7 +199,7 @@ tr.fz td{background:#fff9db} tr.nw td{background:#e7f5ff} table.kh input,table.k
 </ul>
 <h4>۴. بخش تولید</h4>
 <ul>
-<li><b>لیست فرمول‌ها:</b> با دکمه «لیست فرمول‌ها» باز می‌شود. از اکسل آنالیز (ستون‌های «کد کالا»، «محصول»، «کالا»، «مقدار استاندارد»، «واحد سنجش»، «تاریخ موثر») وارد کن، فرمول جدید بساز، حذف کن، یا روی اسمش بزن و مقدارها و مواد را ویرایش کن.</li>
+<li><b>لیست فرمول‌ها:</b> از تب تولید با دکمه «🧪 فرمول‌ها» (یا «✎ فرمول» روی هر کارت) باز می‌شود. اسم فرمول همان کالای سکان است و مواد هم از کالاهای سکان انتخاب می‌شوند؛ «کپی از» مواد یک فرمول دیگر را برای شروع برمی‌دارد. از اکسل آنالیز (ستون‌های «کد کالا»، «محصول»، «کالا»، «مقدار استاندارد»، «واحد سنجش»، «تاریخ موثر») وارد کن، فرمول جدید بساز، حذف کن، یا روی اسمش بزن و مقدارها و مواد را ویرایش کن.</li>
 <li><b>قیمت تمام‌شده:</b> در تب تولید (دکمه «💲 قیمت‌ها از سکان») و «لیست فرمول‌ها»، قیمت تمام‌شده از آخرین قیمت خرید هر ماده در سکان حساب می‌شود (دکمه «🔄 آخرین قیمت خرید از سکان»؛ SekanBridge نسخه ۱۱ لازم است). ماده‌ای که قیمت ندارد خالی می‌ماند؛ در ویرایش فرمول می‌توانی قیمت را دستی بنویسی یا عوض کنی (برچسب «دستی»؛ ↺ برمی‌گرداند به سکان). نیمه‌آماده‌ها از فرمول خودشان قیمت می‌گیرند.</li>
 <li><b>نیمه‌آماده‌ها و بازده:</b> فرمول‌هایی که خودشان ماده فرمول دیگری‌اند (سس‌ها، دیپ ماست…) برای یک پاتیل نوشته شده‌اند. «بازده» یعنی هر پاتیل چند گرم محصول می‌دهد؛ پیش‌فرض جمع وزن مواد است و بهتر است وزن واقعی را بنویسی.</li>
 <li><b>فروش ← تولید:</b> لیست کالاهایی که «تولید ندارد» زدی یا به فرمول دیگری وصل کردی؛ اگر اشتباه بود حذفش کن.</li>
@@ -1921,6 +1922,7 @@ function recipesBody() {
   const p = P(), R = p.prod;
   if (RS.open) return recipeEditor(p, RS.open);
   const pick = h('input', { list: 'dlKala', placeholder: 'محصول از لیست کالای سکان…', class: 'pick', value: '' });
+  const from = h('select', { title: 'مواد یک فرمول دیگر کپی شود (بعد ویرایشش کن)' }, h('option', { value: '' }, '— فرمول خالی —'), ...recipeNames().map(n => h('option', { value: n }, 'کپی از: ' + n)));
   const pend = RS.pendingNew; RS.pendingNew = null;
   const box = h('div', {},
     h('div', { class: 'row' }, importBtn('📥 جایگزینی از اکسل آنالیز', async f => {
@@ -1928,11 +1930,13 @@ function recipesBody() {
       if (R.recipes.length && !confirm(`${recs.length} فرمول خوانده شد. جایگزین فرمول‌های فعلی شود؟ (تطبیق‌ها می‌مانند)`)) return;
       R.recipes = recs; save(); toast(`${recs.length} فرمول وارد شد`); renderModal(); }),
       h('button', { class: 'danger', onclick: () => { if (!R.recipes.length || !confirm('همه فرمول‌ها پاک شوند؟')) return; R.recipes = []; save(); renderModal(); } }, 'پاک کردن همه')),
-    h('div', { class: 'addrow' }, h('b', {}, '+ فرمول جدید برای: '), pick, pend ? h('small', { class: 'muted' }, `(کالای صندوق: ${pend})`) : null,
+    h('div', { class: 'addrow' }, h('b', {}, '+ فرمول جدید برای: '), pick, pend ? h('small', { class: 'muted' }, `(کالای صندوق: ${pend})`) : null, from,
       h('button', { class: 'primary', onclick: () => {
         const c = codeOf(pick.value); const k = p.kala.find(x => x.code === c); if (!k) return toast('محصول را از لیست انتخاب کن', 1);
         if (recipeNames().some(n => Core.norm(n) === Core.norm(k.name))) return toast('این محصول فرمول دارد', 1);
-        const rec = { name: k.name, unit: k.unit1, date: '', code: c, items: [] }; R.recipes.push(rec);
+        const src = from.value ? Core.pickRecipe(R.recipes, from.value) : null;
+        const rec = { name: k.name, unit: k.unit1, date: '', code: c, items: src ? src.items.map(x => ({ ...x })) : [] }; R.recipes.push(rec);
+        if (src) toast(`مواد «${src.name}» کپی شد؛ مقدارها و مواد را چک کن`);
         if (pend && Core.norm(pend) !== Core.norm(k.name)) R.salesMap[Core.norm(pend)] = k.name;
         save(); RS.open = rec; renderModal(); } }, 'ساختن')),
     priceBar(),
@@ -1954,7 +1958,7 @@ function recipeEditor(p, rec) {
   return h('div', {},
     h('div', { class: 'row' }, h('button', { onclick: () => { RS.open = null; renderModal(); } }, '→ بازگشت به لیست'),
       h('b', {}, '✎ ' + rec.name), res.semi ? h('span', { class: 'tag' }, 'نیمه‌آماده') : null,
-      res.product ? h('small', { class: 'muted' }, `کالای سکان: ${res.product.code} - ${res.product.name}`) : h('span', {}, h('small', { class: 'bad' }, 'محصول در سکان پیدا نشد: '),
+      res.product ? h('span', {}, h('small', { class: 'muted' }, `کالای سکان: ${res.product.code} - ${res.product.name} `), h('input', { list: 'dlKala', class: 'pick', style: 'width:180px', placeholder: 'تغییر کالای سکان…', onchange: e => { const c = codeOf(e.target.value); const k = p.kala.find(x => x.code === c); if (!k) return; if (recipeNames().some(n => Core.norm(n) === Core.norm(k.name) && Core.norm(n) !== Core.norm(rec.name))) return toast('این کالا فرمول دیگری دارد', 1); const old = rec.name; for (const r of R.recipes) if (Core.norm(r.name) === Core.norm(old)) { r.name = k.name; r.code = c; r.unit = k.unit1; } for (const [sk, v] of Object.entries(R.salesMap)) if (v === old) R.salesMap[sk] = k.name; save(); toast('فرمول به «' + k.name + '» وصل شد'); renderModal(); renderProd(); } })) : h('span', {}, h('small', { class: 'bad' }, 'محصول در سکان پیدا نشد: '),
         h('input', { list: 'dlKala', class: 'pick', placeholder: 'انتخاب محصول…', onchange: e => { const c = codeOf(e.target.value); if (!c) return; rec.code = c; save(); renderModal(); } })),
       h('label', { class: 'fld' }, h('span', {}, 'تاریخ موثر'), h('input', { class: 'date', value: rec.date || '', onchange: e => { const v = e.target.value.trim(); if (v && !Core.parseJ(v)) return toast('تاریخ نامعتبر', 1); rec.date = v ? Core.jStr(Core.parseJ(v).j) : ''; save(); } })),
       h('label', { class: 'fld' }, h('span', {}, 'کد صندوق'), h('input', { class: 'sm', value: rec.pos || '', onchange: e => { rec.pos = Core.digits(e.target.value).trim(); save(); } })),
@@ -2181,6 +2185,7 @@ function prodCard(o) {
       ? h('label', {}, 'پاتیل ', h('input', { class: 'date pqty', value: Math.round(it.qty / res.semi.yield), onchange: e => { const v = Core.num(e.target.value); if (!(v > 0)) { toast('تعداد نامعتبر', 1); e.target.value = Math.round(it.qty / res.semi.yield); return; } it.qty = semiWhole(Math.ceil(v) * res.semi.yield, res.semi.yield); renderProd(); } }), h('small', { class: 'muted' }, ` = ${fmtQ(it.qty)} گرم`))
       : h('label', {}, 'تعداد ', h('input', { class: 'date pqty', value: it.qty, onchange: e => { const v = Core.num(e.target.value); if (!(v > 0)) { toast('تعداد نامعتبر', 1); e.target.value = it.qty; return; } it.qty = v; renderProd(); } })),
     h('label', {}, 'تاریخ ', h('input', { class: 'date', value: o.date, onchange: e => { const v = e.target.value.trim(); if (v && !Core.parseJ(v)) { toast('تاریخ نامعتبر', 1); e.target.value = o.date; return; } it.date = v ? Core.jStr(Core.parseJ(v).j) : ''; renderProd(); } })),
+    res.rec ? h('button', { title: 'ویرایش فرمول', onclick: () => { RS.open = res.rec; openModal('فرمول‌های تولید', recipesBody); } }, '✎ فرمول') : null,
     h('button', { class: 'x', title: 'حذف از لیست', onclick: () => { PROD.list.splice(PROD.list.indexOf(it), 1); renderProd(); } }, '✕'));
   const foot = h('div', { class: 'cfoot' },
     cst && cst.total ? h('small', { class: cst.missing ? 'muted' : '', title: cst.missing ? `${cst.missing} ماده قیمت ندارد` : '' }, (cst.missing ? '⚠ ' : '') + 'قیمت تمام‌شده: ',
@@ -2214,6 +2219,7 @@ $('#prodDate').addEventListener('change', e => {
 $('#fillSales').addEventListener('click', () => { PROD.fromSales = false; PROD.src = null; fillFromSales(); });
 $('#fillNeg').addEventListener('click', () => fillFromStock());
 $('#prodPrices').addEventListener('click', () => fetchPrices());
+$('#prodRecipes').addEventListener('click', () => openRecipes());
 $('#prodClear').addEventListener('click', () => { PROD.list = []; PROD.unmatched = null; PROD.fromSales = false; PROD.src = null; renderProd(); toast('لیست پاک شد'); });
 
 // ---- production settings ----
