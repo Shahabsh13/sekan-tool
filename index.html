@@ -88,7 +88,7 @@ table.lst{max-width:700px;border:1px solid var(--line);border-radius:10px;margin
 .stab{border-radius:10px;padding:8px 18px;background:#fff;border:1px solid #e3e7f0;font-weight:600}
 .stab.on{background:linear-gradient(120deg,var(--pri),var(--pri2));color:#fff;border-color:transparent}
 .editor{border:1px solid #dfe5ff;background:#f8f9ff;border-radius:12px;padding:10px 12px;margin:8px 0}
-.overlay{position:fixed;inset:0;background:rgba(20,24,40,.45);z-index:50;display:flex;align-items:flex-start;justify-content:center;padding:40px 16px;backdrop-filter:blur(2px)}
+.overlay{position:fixed;inset:0;background:rgba(20,24,40,.45);z-index:50;display:flex;align-items:flex-start;justify-content:center;padding:40px 16px}
 .mbox{background:#fff;border-radius:16px;width:min(1050px,100%);max-height:calc(100vh - 80px);display:flex;flex-direction:column;box-shadow:0 20px 60px rgba(0,0,0,.25)}
 .mhead{display:flex;align-items:center;gap:10px;padding:14px 18px;border-bottom:1px solid #eef0f5;font-size:16px}
 .mhead .sp{flex:1}
@@ -629,7 +629,7 @@ const Core = (() => {
     const R = P.prod;
     const pr = resolveKala(P, rec.name, rec.code, R.prodMap);
     const semi = semiInfo(P).get(norm(rec.name));
-    const f = !raw && semi && semi.yield > 0 ? 1 / semi.yield : 1;
+    const f = raw ? 1 : semi && semi.yield > 0 ? 1 / semi.yield : rec.per > 1 ? 1 / rec.per : 1;
     const items = rec.items.map((it, i) => {
       const r = resolveKala(P, it.name, it.code, R.itemMap);
       let uw = r.k && it.unit && norm(it.unit) !== norm(r.k.unit1) ? `واحد فرمول «${it.unit}» ولی در سکان «${r.k.unit1}»` : null;
@@ -1323,6 +1323,7 @@ const h = (tag, attrs = {}, ...kids) => {
   for (const [k, v] of Object.entries(attrs || {})) {
     if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
     else if (k === 'class') e.className = v;
+    else if (k === 'list' && (v === 'dlKala' || v === 'dlPers')) { e.setAttribute('data-ac', v); e.setAttribute('autocomplete', 'off'); } // smart search, no heavy datalist
     else if (v !== false && v !== null && v !== undefined) e.setAttribute(k, v === true ? '' : v);
   }
   for (const c of kids.flat()) if (c !== null && c !== undefined && c !== false) e.append(c.nodeType ? c : document.createTextNode(String(c)));
@@ -1846,10 +1847,11 @@ let MODAL = null;
 function openModal(title, body) { MODAL = { title, body }; renderModal(); }
 function closeModal() { MODAL = null; const m = $('#modal'); if (m) m.remove(); renderSettings(); renderProd(); }
 function renderModal() {
-  let m = $('#modal'); const st = m ? m.querySelector('.mbody').scrollTop : 0;
-  if (m) m.remove(); if (!MODAL) return;
+  let m = $('#modal'); if (!MODAL) { if (m) m.remove(); return; }
   kalaOptions(); personOptions();
   const body = MODAL.body();
+  if (m) { const mb = m.querySelector('.mbody'), st = mb.scrollTop; m.querySelector('.mhead b').textContent = MODAL.title; mb.replaceChildren(body); mb.scrollTop = st; return; } // reuse the window: no flicker
+  const st = 0;
   m = h('div', { id: 'modal', class: 'overlay', onclick: e => { if (e.target.id === 'modal') closeModal(); } },
     h('div', { class: 'mbox' }, h('div', { class: 'mhead' }, h('b', {}, MODAL.title), h('span', { class: 'sp' }), h('button', { class: 'x', onclick: closeModal }, '✕')),
       h('div', { class: 'mbody' }, body)));
@@ -1964,12 +1966,17 @@ function recipeEditor(p, rec) {
       h('b', {}, '✎ ' + rec.name), res.semi ? h('span', { class: 'tag' }, 'نیمه‌آماده') : null,
       res.product ? h('span', {}, h('small', { class: 'muted' }, `کالای سکان: ${res.product.code} - ${res.product.name} `), h('input', { list: 'dlKala', class: 'pick', style: 'width:180px', placeholder: 'تغییر کالای سکان…', onchange: e => { const c = codeOf(e.target.value); const k = p.kala.find(x => x.code === c); if (!k) return; if (recipeNames().some(n => Core.norm(n) === Core.norm(k.name) && Core.norm(n) !== Core.norm(rec.name))) return toast('این کالا فرمول دیگری دارد', 1); const old = rec.name; for (const r of R.recipes) if (Core.norm(r.name) === Core.norm(old)) { r.name = k.name; r.code = c; r.unit = k.unit1; } for (const [sk, v] of Object.entries(R.salesMap)) if (v === old) R.salesMap[sk] = k.name; RBC = null; save(); toast('فرمول به «' + k.name + '» وصل شد'); renderModal(); renderProd(); } })) : h('span', {}, h('small', { class: 'bad' }, 'محصول در سکان پیدا نشد: '),
         h('input', { list: 'dlKala', class: 'pick', placeholder: 'انتخاب محصول…', onchange: e => { const c = codeOf(e.target.value); if (!c) return; rec.code = c; save(); renderModal(); } })),
-      h('label', { class: 'fld' }, h('span', {}, 'تاریخ موثر'), h('input', { class: 'date', value: rec.date || '', onchange: e => { const v = e.target.value.trim(); if (v && !Core.parseJ(v)) return toast('تاریخ نامعتبر', 1); rec.date = v ? Core.jStr(Core.parseJ(v).j) : ''; save(); } })),
-      h('label', { class: 'fld' }, h('span', {}, 'کد صندوق'), h('input', { class: 'sm', value: rec.pos || '', onchange: e => { rec.pos = Core.digits(e.target.value).trim(); save(); } })),
+      res.semi ? h('label', { class: 'fld', title: 'هر پاتیل بعد از پخت چند گرم محصول می‌دهد' }, h('span', {}, 'بازده هر پاتیل (گرم)'), h('input', { class: 'date', value: (R.yields || {})[Core.norm(rec.name)] || '', placeholder: String(res.semi.defYield), onchange: e => { const v = Core.num(e.target.value); R.yields = R.yields || {}; if (v > 0) R.yields[Core.norm(rec.name)] = v; else delete R.yields[Core.norm(rec.name)]; save(); renderModal(); } }))
+        : h('label', { class: 'fld', title: 'مقدار مواد برای چند عدد محصول نوشته شده (مثلاً یک سینی ۱۲تایی = ۱۲)' }, h('span', {}, 'مواد برای چند عدد؟'), h('input', { class: 'sm', value: rec.per > 1 ? rec.per : 1, onchange: e => { const v = Core.num(e.target.value); rec.per = v > 1 ? v : undefined; if (!rec.per) delete rec.per; save(); renderModal(); renderProd(); } })),
       h('button', { class: 'danger', onclick: () => { if (!confirm(`فرمول «${rec.name}» حذف شود؟`)) return; R.recipes = R.recipes.filter(r => r !== rec); RS.open = null; save(); renderModal(); } }, 'حذف فرمول')),
+    h('details', { class: 'muted' }, h('summary', {}, '⚙ بیشتر (تاریخ موثر، کد صندوق)'),
+      h('div', { class: 'row' },
+        h('label', { class: 'fld', title: 'اگر فرمول عوض شد، نسخه جدید با تاریخ شروعش؛ برنامه برای هر تاریخ تولید جدیدترین نسخه قبل از آن را برمی‌دارد. معمولاً خالی بماند.' }, h('span', {}, 'تاریخ موثر (اختیاری)'), h('input', { class: 'date', value: rec.date || '', onchange: e => { const v = e.target.value.trim(); if (v && !Core.parseJ(v)) return toast('تاریخ نامعتبر', 1); rec.date = v ? Core.jStr(Core.parseJ(v).j) : ''; save(); } })),
+        h('label', { class: 'fld', title: 'کدی که صندوق برای این محصول می‌نویسد؛ برای «پر کردن از فروش» وقتی اسم صندوق با سکان فرق دارد. اختیاری.' }, h('span', {}, 'کد صندوق (اختیاری)'), h('input', { class: 'sm', value: rec.pos || '', onchange: e => { rec.pos = Core.digits(e.target.value).trim(); save(); } }))),
+      h('small', {}, 'تاریخ موثر: برای وقتی که فرمول عوض می‌شود. کد صندوق: کد این محصول در صندوق فروش، برای وصل شدن فروش به فرمول.')),
     res.semi ? h('p', { class: 'muted' }, `این نیمه‌آماده است؛ مقدارها برای یک پاتیل. بازده: ${res.semi.yield} گرم (در تنظیمات تولید قابل تغییر).`) : null,
     (() => { RS.cost = recipeCost(p, rec, true); return null; })(),
-    listTable(['ماده اولیه', 'کالای سکان', res.semi ? 'مقدار در پاتیل' : 'مقدار برای یک عدد', 'واحد', 'فی (ریال)', 'مبلغ (ریال)', ''], res.items.map((x, i) => [x.name,
+    listTable(['ماده اولیه', 'کالای سکان', res.semi ? 'مقدار در پاتیل' : rec.per > 1 ? `مقدار برای ${rec.per} عدد` : 'مقدار برای یک عدد', 'واحد', 'فی (ریال)', 'مبلغ (ریال)', ''], res.items.map((x, i) => [x.name,
       x.k ? `${x.k.code} - ${x.k.name}` : h('span', {}, h('small', { class: 'bad' }, x.err + ' '), h('input', { list: 'dlKala', class: 'pick', placeholder: 'انتخاب…', onchange: e => { const c = codeOf(e.target.value); if (!c) return; R.itemMap[Core.norm(x.name)] = c; save(); toast('در همه فرمول‌ها اعمال شد'); renderModal(); } })),
       h('input', { class: 'date', value: x.qty, onchange: e => { const v = Core.num(e.target.value); if (!(v > 0)) return toast('مقدار نامعتبر', 1); rec.items[i].qty = v; save(); renderModal(); } }),
       x.uwarn ? h('span', { class: 'uw', title: x.uwarn }, '⚠ ' + x.k.unit1) : (x.k ? x.k.unit1 : x.unit),
@@ -2003,7 +2010,7 @@ function recipeCost(p, rec, raw, seen) {
     const amt = up ? up.fi * x.qty : 0; if (up) total += amt; else missing++; if (up && up.part) missing++;
     return { x, code: x.k ? x.k.code : null, up, amt };
   });
-  const y = raw && res.semi && res.semi.yield > 0 ? res.semi.yield : 1;
+  const y = !raw ? 1 : res.semi && res.semi.yield > 0 ? res.semi.yield : rec.per > 1 ? rec.per : 1;
   return { lines, total, missing, semi: res.semi, perUnit: total / y, n: lines.length };
 }
 // thousands separators while typing (keeps a decimal part as typed)
@@ -2028,7 +2035,7 @@ function costBox(c) {
   if (!c.n) return null;
   return h('div', { class: 'summary' },
     c.semi ? h('span', {}, 'قیمت تمام‌شده هر پاتیل: ', h('b', {}, fmt(c.total)), ' ریال · هر کیلو ', h('b', {}, fmt(c.perUnit * 1000)))
-      : h('span', {}, 'قیمت تمام‌شده هر عدد: ', h('b', {}, fmt(c.total)), ' ریال'),
+      : h('span', {}, 'قیمت تمام‌شده هر عدد: ', h('b', {}, fmt(c.perUnit)), ' ریال', c.total !== c.perUnit ? ` · کل فرمول ${fmt(c.total)}` : ''),
     c.missing ? h('span', { class: 'bad' }, `⚠ ${c.missing} ماده قیمت ندارد؛ جمع ناقص است`) : h('span', { class: 'ok' }, '✓ همه مواد قیمت دارند'));
 }
 function priceBar() {
