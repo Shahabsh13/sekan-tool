@@ -156,6 +156,7 @@ tr.fz td{background:#fff9db} tr.nw td{background:#e7f5ff} table.kh input,table.k
       <span class="sp"></span>
       <button id="fillSales">📥 پر کردن از فروش</button>
       <button id="fillNeg">📉 منفی‌های سکان</button>
+      <button id="prodPrices" title="آخرین قیمت خرید مواد از سکان، برای قیمت تمام‌شده">💲 قیمت‌ها از سکان</button>
       <button id="prodClear" class="danger" hidden>🗑 پاک کردن لیست</button>
     </div>
     <div id="prodBody"></div>
@@ -198,7 +199,7 @@ tr.fz td{background:#fff9db} tr.nw td{background:#e7f5ff} table.kh input,table.k
 <h4>۴. بخش تولید</h4>
 <ul>
 <li><b>لیست فرمول‌ها:</b> با دکمه «لیست فرمول‌ها» باز می‌شود. از اکسل آنالیز (ستون‌های «کد کالا»، «محصول»، «کالا»، «مقدار استاندارد»، «واحد سنجش»، «تاریخ موثر») وارد کن، فرمول جدید بساز، حذف کن، یا روی اسمش بزن و مقدارها و مواد را ویرایش کن.</li>
-<li><b>قیمت تمام‌شده:</b> در «لیست فرمول‌ها» و کارت‌های تولید، قیمت تمام‌شده از آخرین قیمت خرید هر ماده در سکان حساب می‌شود (دکمه «🔄 آخرین قیمت خرید از سکان»؛ SekanBridge نسخه ۷ لازم است). ماده‌ای که قیمت ندارد خالی می‌ماند؛ در ویرایش فرمول می‌توانی قیمت را دستی بنویسی یا عوض کنی (برچسب «دستی»؛ ↺ برمی‌گرداند به سکان). نیمه‌آماده‌ها از فرمول خودشان قیمت می‌گیرند.</li>
+<li><b>قیمت تمام‌شده:</b> در تب تولید (دکمه «💲 قیمت‌ها از سکان») و «لیست فرمول‌ها»، قیمت تمام‌شده از آخرین قیمت خرید هر ماده در سکان حساب می‌شود (دکمه «🔄 آخرین قیمت خرید از سکان»؛ SekanBridge نسخه ۷ لازم است). ماده‌ای که قیمت ندارد خالی می‌ماند؛ در ویرایش فرمول می‌توانی قیمت را دستی بنویسی یا عوض کنی (برچسب «دستی»؛ ↺ برمی‌گرداند به سکان). نیمه‌آماده‌ها از فرمول خودشان قیمت می‌گیرند.</li>
 <li><b>نیمه‌آماده‌ها و بازده:</b> فرمول‌هایی که خودشان ماده فرمول دیگری‌اند (سس‌ها، دیپ ماست…) برای یک پاتیل نوشته شده‌اند. «بازده» یعنی هر پاتیل چند گرم محصول می‌دهد؛ پیش‌فرض جمع وزن مواد است و بهتر است وزن واقعی را بنویسی.</li>
 <li><b>فروش ← تولید:</b> لیست کالاهایی که «تولید ندارد» زدی یا به فرمول دیگری وصل کردی؛ اگر اشتباه بود حذفش کن.</li>
 <li><b>مقدار برای یک عدد:</b> اگر روشن باشد، در فایل مقدار مواد برای یک واحد نوشته می‌شود (مثل نمونه سکان) و سکان در تعداد ضرب می‌کند.</li>
@@ -2026,7 +2027,9 @@ async function fetchPrices(quiet) {
     if (!d.ok) throw new Error(d.error || '؟');
     const x = PR(); x.sekan = {}; for (const r of d.prices || []) if (+r.fi > 0) x.sekan[+r.code] = +r.fi;
     x.src = d.source || ''; x.at = Date.now(); save();
-    if (!quiet) toast(`${Object.keys(x.sekan).length} قیمت از سکان خوانده شد`);
+    const cnt = Object.keys(x.sekan).length;
+    if (!cnt) toast(`هیچ قیمت خریدی در سکان پیدا نشد (منبع: ${d.source || '؟'}${d.tried ? ' · ' + d.tried : ''})؛ قیمت‌ها را دستی بزن یا این پیام را بفرست`, 1);
+    else if (!quiet) toast(`${cnt} قیمت از سکان خوانده شد`);
   } catch (e) { if (!quiet) toast('خواندن قیمت از سکان ناموفق بود: ' + e.message, 1); return; }
   if (MODAL) renderModal(); renderProd();
 }
@@ -2116,6 +2119,7 @@ function prodFile(o) {
 }
 function renderProd() {
   const root = $('#prodBody'); if (!root) return; root.innerHTML = '';
+  if (P().sekanDb && PROD.list.length && !PROD.pfetch && Date.now() - (PR().at || 0) > 3600e3) { PROD.pfetch = 1; setTimeout(() => fetchPrices(true), 50); }
   const prof = P(); kalaOptions();
   $('#prodClear').hidden = !PROD.list.length && !(PROD.unmatched && PROD.unmatched.length);
   const warn = [];
@@ -2149,8 +2153,10 @@ function renderProd() {
 }
 function prodCard(o) {
   const it = o.it, res = o.res, perUnit = P().prod.perUnit !== false;
+  const cst = res.rec ? recipeCost(P(), res.rec, false) : null;
   const tb = h('tbody');
-  for (const x of res.items) {
+  for (const [i, x] of res.items.entries()) {
+    const cl = cst && cst.lines[i];
     tb.append(h('tr', { class: x.err ? 'rowbad' : '' },
       h('td', {}, x.name),
       h('td', {}, x.err ? h('div', {}, h('small', { class: 'bad' }, x.err), h('br'), h('input', { list: 'dlKala', class: 'pick', placeholder: 'انتخاب کالا از سکان…', onchange: e => {
@@ -2158,7 +2164,9 @@ function prodCard(o) {
         : h('span', {}, x.k.name, ' ', h('small', { class: 'muted' }, x.k.code))),
       h('td', { class: 'n' }, fmtQ(x.qty)),
       h('td', { class: 'n' }, h('b', {}, fmtQ(+(x.qty * it.qty).toFixed(res.semi ? 2 : 6)))),
-      h('td', {}, x.uwarn ? h('span', { class: 'uw', title: x.uwarn }, '⚠ ' + x.k.unit1) : x.conv ? h('span', { class: 'ok', title: x.conv }, x.k.unit1 + ' ✓') : (x.k ? x.k.unit1 : x.unit))));
+      h('td', {}, x.uwarn ? h('span', { class: 'uw', title: x.uwarn }, '⚠ ' + x.k.unit1) : x.conv ? h('span', { class: 'ok', title: x.conv }, x.k.unit1 + ' ✓') : (x.k ? x.k.unit1 : x.unit)),
+      h('td', {}, cl ? priceInput(cl) : '—'),
+      h('td', { class: 'n' }, cl && cl.amt > 0 ? fmt(cl.amt * it.qty) : h('span', { class: 'muted' }, '—'))));
   }
   const head = h('div', { class: 'chead' },
     h('div', { class: 'who' }, res.product ? h('b', {}, res.product.name) : h('span', {}, h('b', { class: 'bad' }, it.name), ' ',
@@ -2171,7 +2179,6 @@ function prodCard(o) {
       : h('label', {}, 'تعداد ', h('input', { class: 'date pqty', value: it.qty, onchange: e => { const v = Core.num(e.target.value); if (!(v > 0)) { toast('تعداد نامعتبر', 1); e.target.value = it.qty; return; } it.qty = v; renderProd(); } })),
     h('label', {}, 'تاریخ ', h('input', { class: 'date', value: o.date, onchange: e => { const v = e.target.value.trim(); if (v && !Core.parseJ(v)) { toast('تاریخ نامعتبر', 1); e.target.value = o.date; return; } it.date = v ? Core.jStr(Core.parseJ(v).j) : ''; renderProd(); } })),
     h('button', { class: 'x', title: 'حذف از لیست', onclick: () => { PROD.list.splice(PROD.list.indexOf(it), 1); renderProd(); } }, '✕'));
-  const cst = res.rec ? recipeCost(P(), res.rec, false) : null;
   const foot = h('div', { class: 'cfoot' },
     cst && cst.total ? h('small', { class: cst.missing ? 'muted' : '', title: cst.missing ? `${cst.missing} ماده قیمت ندارد` : '' }, (cst.missing ? '⚠ ' : '') + 'قیمت تمام‌شده: ',
       h('b', {}, res.semi ? fmt(cst.perUnit * 1000) + ' هر کیلو' : fmt(cst.perUnit) + ' هر عدد'), ' · کل ', h('b', {}, fmt(cst.perUnit * it.qty)), ' ریال') : null,
@@ -2179,7 +2186,7 @@ function prodCard(o) {
     h('small', { class: 'muted' }, perUnit ? 'در فایل: مقدار برای یک عدد (سکان ضرب می‌کند)' : 'در فایل: مقدار کل'),
     h('button', { disabled: !o.nums, onclick: () => { try { const f = prodFile(o); download(f.name, f.xml); } catch (e) { toast(e.message, 1); } } }, 'دانلود'));
   return h('div', { class: 'card' + (o.ok ? '' : ' cbad') }, head,
-    h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'ماده اولیه (فرمول)'), h('th', {}, 'کالای سکان'), h('th', {}, res.semi ? 'برای یک گرم' : 'برای یک عدد'), h('th', {}, `کل (× ${fmtQ(it.qty)})`), h('th', {}, 'واحد'))), tb), foot);
+    h('table', {}, h('thead', {}, h('tr', {}, h('th', {}, 'ماده اولیه (فرمول)'), h('th', {}, 'کالای سکان'), h('th', {}, res.semi ? 'برای یک گرم' : 'برای یک عدد'), h('th', {}, `کل (× ${fmtQ(it.qty)})`), h('th', {}, 'واحد'), h('th', {}, 'فی (ریال)'), h('th', {}, `مبلغ کل (ریال)`))), tb), foot);
 }
 async function prodZip() {
   await refreshSekanNext();
@@ -2203,6 +2210,7 @@ $('#prodDate').addEventListener('change', e => {
 });
 $('#fillSales').addEventListener('click', () => { PROD.fromSales = false; PROD.src = null; fillFromSales(); });
 $('#fillNeg').addEventListener('click', () => fillFromStock());
+$('#prodPrices').addEventListener('click', () => fetchPrices());
 $('#prodClear').addEventListener('click', () => { PROD.list = []; PROD.unmatched = null; PROD.fromSales = false; PROD.src = null; renderProd(); toast('لیست پاک شد'); });
 
 // ---- production settings ----
