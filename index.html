@@ -1990,11 +1990,14 @@ function recipeCost(p, rec, raw, seen) {
   const y = raw && res.semi && res.semi.yield > 0 ? res.semi.yield : 1;
   return { lines, total, missing, semi: res.semi, perUnit: total / y, n: lines.length };
 }
+// thousands separators while typing (keeps a decimal part as typed)
+function sepNum(v) { const t = Core.digits(String(v ?? '')).replace(/[^\d.]/g, ''); if (!t) return ''; const [a, ...b] = t.split('.'); const i = (a.replace(/^0+(?=\d)/, '') || '0').replace(/\B(?=(\d{3})+(?!\d))/g, ','); return b.length ? i + '.' + b.join('') : i; }
 const PSRC = { manual: 'دستی', sekan: 'سکان', formula: 'از فرمول' };
 function priceInput(l) {
   if (!l.code) return h('span', { class: 'muted' }, '—');
   const x = PR(), man = x.manual[l.code] > 0;
-  const inp = h('input', { class: 'date', style: 'width:110px', value: l.up ? String(+(+l.up.fi).toFixed(l.up.fi < 100 ? 3 : 0)) : '', placeholder: 'خالی', title: 'قیمت هر ' + (l.x.k.unit1 || 'واحد') + ' (ریال)؛ خالی کنی قیمت دستی پاک می‌شود',
+  const inp = h('input', { class: 'date', style: 'width:120px', inputmode: 'decimal', value: l.up ? sepNum(String(+(+l.up.fi).toFixed(l.up.fi < 100 ? 3 : 0))) : '', placeholder: 'خالی',
+    oninput: e => { const t = e.target, end = t.value.length - (t.selectionEnd ?? t.value.length); t.value = sepNum(t.value); const c = Math.max(0, t.value.length - end); try { t.setSelectionRange(c, c); } catch (_) { } }, title: 'قیمت هر ' + (l.x.k.unit1 || 'واحد') + ' (ریال)؛ خالی کنی قیمت دستی پاک می‌شود',
     onchange: e => { const v = Core.num(e.target.value); if (String(e.target.value).trim() === '') delete x.manual[l.code]; else if (v > 0) x.manual[l.code] = v; else return toast('قیمت نامعتبر', 1); save(); renderModal(); renderProd(); } });
   return h('span', {}, inp, ' ', l.up ? h('small', { class: l.up.src === 'manual' ? 'tag' : 'muted', title: l.up.part ? 'بعضی مواد این نیمه‌آماده قیمت ندارند' : '' }, PSRC[l.up.src] + (l.up.part ? ' ⚠' : '')) : h('small', { class: 'bad' }, 'بدون قیمت'),
     man && x.sekan[l.code] > 0 ? h('button', { class: 'x', title: `برگشت به قیمت سکان (${fmt(x.sekan[l.code])})`, onclick: () => { delete x.manual[l.code]; save(); renderModal(); renderProd(); } }, '↺') : null);
