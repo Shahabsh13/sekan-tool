@@ -1920,7 +1920,7 @@ function openRecipes(opt = {}) {
   RS.open = null;
   if (opt.newName) RS.pendingNew = opt.newName;
   openModal('فرمول‌های تولید', recipesBody);
-  const x = PR(); if (P().sekanDb && Date.now() - (x.at || 0) > 3600e3) fetchPrices(true);
+  const x = PR(); if (P().sekanDb && !x.at) fetchPrices(true); // prices are kept; refresh only by the button
 }
 function recipesBody() {
   const p = P(), R = p.prod; CM = new Map();
@@ -2145,7 +2145,7 @@ function prodFile(o) {
 }
 function renderProd() {
   const root = $('#prodBody'); if (!root) return; root.innerHTML = ''; CM = new Map();
-  if (P().sekanDb && PROD.list.length && !PROD.pfetch && Date.now() - (PR().at || 0) > 3600e3) { PROD.pfetch = 1; setTimeout(() => fetchPrices(true), 50); }
+  if (P().sekanDb && PROD.list.length && !PROD.pfetch && !PR().at) { PROD.pfetch = 1; setTimeout(() => fetchPrices(true), 50); }
   const prof = P(); kalaOptions();
   $('#prodClear').hidden = !PROD.list.length && !(PROD.unmatched && PROD.unmatched.length);
   const warn = [];
