@@ -128,6 +128,7 @@ tr.fz td{background:#fff9db} tr.nw td{background:#e7f5ff} table.kh input,table.k
     <button class="tab" data-page="pIron">فاکتور فروش</button>
     <button class="tab" data-page="pMorgh">فاکتور مرغ</button>
     <button class="tab" data-page="pKharid">فاکتور خرید</button>
+    <button class="tab" data-page="pRecv">دریافت مشتری</button>
     <button class="tab" data-page="pRep">گزارش</button>
     <button class="tab" data-page="pSet">تنظیمات</button>
     <button class="tab" data-page="pHelp">راهنما</button>
@@ -167,6 +168,7 @@ tr.fz td{background:#fff9db} tr.nw td{background:#e7f5ff} table.kh input,table.k
   <div class="page" id="pIron" hidden><div id="ironBody"></div></div>
   <div class="page" id="pMorgh" hidden><div id="morghBody"></div></div>
   <div class="page" id="pKharid" hidden><div id="kharidBody"></div></div>
+  <div class="page" id="pRecv" hidden><div id="recvBody"></div></div>
   <div class="page" id="pSet" hidden><div id="settingsBody"></div></div>
 <div class="page" id="pHelp" hidden><div class="help">
 <nav class="htoc">
@@ -1398,6 +1400,7 @@ function resetUi() { // nothing from the previous book may stay on screen
   Object.assign(MOR, { set: false, held: false, tab: 'dep', comp: '' });
   BANK.f = { cat: 'in', bank: '', q: '' }; BANKSET = false;
   KH._for = null;
+  if (typeof RECV !== 'undefined') Object.assign(RECV, { rows: null, file: '', doc: '' });
   if (typeof REP !== 'undefined') { REP.files = []; REP.sel = ''; REP.q = ''; renderRep(); }
   const em = $('#expMultiBody'); if (em) em.innerHTML = '';
 }
@@ -1794,7 +1797,7 @@ async function versionsDlg() {
   document.body.append(dlg);
 }
 const PTYPES = {
-  kafe: { label: '☕ کافه (فروش صندوق + تولید)', tabs: ['pSales', 'pProd', 'pKharid', 'pRep', 'pSet', 'pHelp'] },
+  kafe: { label: '☕ کافه (فروش صندوق + تولید)', tabs: ['pSales', 'pProd', 'pKharid', 'pRecv', 'pRep', 'pSet', 'pHelp'] },
   morgh: { label: '🐔 مرغ (واریزی → فاکتور مرغ)', tabs: ['pBank', 'pMorgh', 'pRep', 'pSet', 'pHelp'] },
   ahan: { label: '🔩 آهن‌فروشی (واریزی → فاکتور با ارزش افزوده)', tabs: ['pBank', 'pIron', 'pSet', 'pHelp'] }
 };
@@ -1805,7 +1808,7 @@ function applyType() {
   $$('.tab').forEach(x => x.classList.toggle('on', x === cur));
   $$('.page').forEach(pg => pg.hidden = pg.id !== cur.dataset.page);
 }
-function renderAll() { applyType(); P()._kByCode = null; renderHeader(); renderSales(); renderProd(); renderSettings(); if (typeof renderBank === 'function') renderBank(); if (typeof renderIron === 'function') renderIron(); if (typeof renderMorgh === 'function') renderMorgh(); if (typeof renderKharid === 'function') renderKharid(); }
+function renderAll() { applyType(); P()._kByCode = null; renderHeader(); renderSales(); renderProd(); renderSettings(); if (typeof renderBank === 'function') renderBank(); if (typeof renderIron === 'function') renderIron(); if (typeof renderMorgh === 'function') renderMorgh(); if (typeof renderKharid === 'function') renderKharid(); if (typeof renderRecv === 'function') renderRecv(); }
 function renderBankAll() { renderBank(); }
 
 // ---- direct link to Sekan via local SekanBridge (read-only) ----
@@ -3323,6 +3326,112 @@ function renderBank() {
 
 renderAll();
 bootBridge();
+</script>
+<script>// ===== Kafe: customer payments (cashier customer report Excel -> Sekan BankTAshkhas temp file: deposit to bank from persons) =====
+const RECV = { rows: null, file: '', date: '', doc: '' };
+const RV_MON = ['فروردین', 'اردیبهشت', 'خرداد', 'تیر', 'مرداد', 'شهریور', 'مهر', 'آبان', 'آذر', 'دی', 'بهمن', 'اسفند'];
+const RVD = () => { const p = P(); if (!p.recv) p.recv = { map: {}, bank: null }; if (!p.recv.map) p.recv.map = {}; return p.recv; };
+const rvKey = s => Core.norm(s).replace(/\s/g, '');
+function rvDateFromName(n) {
+  const m = Core.digits(n || '').match(new RegExp('(\\d{1,2})\\s*(' + RV_MON.join('|') + ')'));
+  if (!m) return '';
+  const d = +m[1], mo = RV_MON.indexOf(m[2]) + 1, t = Core.parseJ(Core.todayJ()).j; let y = t[0];
+  if (mo > t[1] || (mo === t[1] && d > t[2])) y--;
+  return Core.jStr([y, mo, d]);
+}
+function rvMatch(r) {
+  const p = P(), R = RVD(), byC = c => p.persons.find(x => +x.code === +c);
+  const saved = R.map[r.ccode] || R.map['n:' + rvKey(r.name)];
+  if (saved && byC(saved)) return +saved;
+  const k = rvKey(r.name), hit = p.persons.filter(x => rvKey(x.name) === k);
+  return hit.length === 1 ? +hit[0].code : null;
+}
+async function rvLoad(file) {
+  try {
+    const rows = await readRows(file);
+    let hi = -1, cN = -1, cC = -1, cA = -1;
+    for (let i = 0; i < Math.min(rows.length, 15) && hi < 0; i++) {
+      const r = rows[i].map(x => Core.norm(String(x)));
+      const a = r.findIndex(x => x.includes('دریافت و پرداخت'));
+      if (a >= 0) { hi = i; cA = a; cN = r.findIndex(x => x === 'مشتری' || x.includes('نام')); cC = r.findIndex(x => x === 'کد'); }
+    }
+    if (hi < 0 || cN < 0) return toast('ستون «دریافت و پرداخت طی دوره» یا «مشتری» در این اکسل نیست', 1);
+    const out = [];
+    for (const r of rows.slice(hi + 1)) {
+      const name = Core.norm(String(r[cN] ?? '')); if (!name) continue;
+      const v = Core.num(r[cA]); if (!v) continue;
+      const x = { ccode: cC >= 0 ? String(r[cC]).trim() : '', name, amt: -v, on: v < 0 };
+      x.bid = rvMatch(x); out.push(x);
+    }
+    if (!out.length) return toast('در این اکسل هیچ دریافتی (عدد غیر صفر در ستون دریافت و پرداخت) نیست', 1);
+    Object.assign(RECV, { rows: out, file: file.name, date: rvDateFromName(file.name) || RECV.date || Core.todayJ() });
+    renderRecv(); toast(`${out.filter(x => x.on).length} دریافت خوانده شد`);
+  } catch (e) { toast('اکسل خوانده نشد: ' + (e.message || e), 1); }
+}
+function rvXml(bank, rows, dte, doc) {
+  const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const tot = rows.reduce((a, r) => a + r.amt, 0), CR = '\r\n';
+  const S = ['DocNum', 'DocMabnaNum', 'Dte', 'LastAccessDate', 'Sharh', 'Mablagh', 'SefareshId', 'SPID', 'RelatedDocId', 'Action', 'ArchivePath', 'DteP', 'SharhP', 'Properties', 'Color', 'TafkikID', 'Lock', 'Markaz', 'Molahezat', 'SPField', 'Deleted', 'BuildNum', 'HavaleNum', 'ResidNum', 'salonId', 'Babat', 'UseInTTMS', 'CreateDate', 'portalid', 'Madrak', 'OtherSharh', 'wooid', 'KT', 'SH'];
+  const D = ['DocId', 'BID', 'TInTCode', 'DocMabnaNum', 'DocNum', 'Sharh', 'Bed', 'Bes', 'Tashkhis', 'Remain', 'KPageNumber', 'NPPageNumber', 'Color', 'Molahezat', 'SefareshId', 'Action', 'SPField', 'RelatedDocID', 'JID', 'Moghayerat', 'Id', 'ArzId', 'Money', 'ArzPrice', ['Kbid', 'long'], ['Mbid', 'long'], 'Kol', 'Moen'];
+  const el = f => { const [n, t] = Array.isArray(f) ? f : [f, 'string']; return `                <xs:element name="${n}" type="xs:${t}" minOccurs="0" />`; };
+  const tbl = (n, fs) => [`          <xs:element name="${n}">`, '            <xs:complexType>', '              <xs:sequence>', ...fs.map(el), '              </xs:sequence>', '            </xs:complexType>', '          </xs:element>'];
+  const L = ['<?xml version="1.0" standalone="yes"?>', '<NewDataSet>',
+    '  <xs:schema id="NewDataSet" xmlns="" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:msdata="urn:schemas-microsoft-com:xml-msdata">',
+    '    <xs:element name="NewDataSet" msdata:IsDataSet="true" msdata:UseCurrentLocale="true">', '      <xs:complexType>', '        <xs:choice minOccurs="0" maxOccurs="unbounded">',
+    ...tbl('Sanad', S), ...tbl('Doc', D), ...tbl('mode', ['formname']),
+    '        </xs:choice>', '      </xs:complexType>', '    </xs:element>', '  </xs:schema>',
+    '  <Sanad>', `    <DocNum>${doc}</DocNum>`, `    <Dte>${dte}</Dte>`, `    <LastAccessDate>${Core.nowStamp()}</LastAccessDate>`, `    <Sharh>تعداد ${rows.length} مورد واریز به بانک</Sharh>`, `    <Mablagh>${tot}</Mablagh>`,
+    '    <SefareshId>-1</SefareshId>', '    <SPID>-1</SPID>', '    <RelatedDocId>0</RelatedDocId>', '    <Action>1102</Action>', '    <ArchivePath />', '    <SharhP />', '    <Color>0</Color>', '    <TafkikID>-1</TafkikID>', '    <Markaz>-1</Markaz>', '    <Molahezat>{DOC}</Molahezat>', '    <Babat />', '  </Sanad>'];
+  const docEl = (bid, sh, bed, bes, act, i, amt) => ['  <Doc>', '    <DocId>-1</DocId>', `    <BID>${bid}</BID>`, '    <TInTCode>-1</TInTCode>', `    <DocNum>${doc}</DocNum>`, `    <Sharh>${esc(sh)}</Sharh>`, `    <Bed>${bed}</Bed>`, `    <Bes>${bes}</Bes>`, '    <Tashkhis>0</Tashkhis>', '    <Remain>0</Remain>', '    <Color>0</Color>', '    <Molahezat>{DOC}</Molahezat>', '    <SefareshId>-1</SefareshId>', `    <Action>${act}</Action>`, `    <SPField>${i}</SPField>`, '    <RelatedDocID>0</RelatedDocID>', '    <ArzId>-1</ArzId>', `    <Money>${amt}</Money>`, '    <ArzPrice>1</ArzPrice>', '    <Kbid>0</Kbid>', '    <Mbid>0</Mbid>', '  </Doc>'];
+  rows.forEach((r, k) => { const i = k + 1;
+    L.push(...docEl(bank, `دریافت حواله ({SI${i}}) از {PN${r.bid}}`, r.amt, 0, 11022, i, r.amt));
+    L.push(...docEl(r.bid, `پرداخت حواله ({SI${i}})({PN${bank}})`, 0, r.amt, 11021, i, r.amt)); });
+  L.push('  <mode>', '    <formname>BankTAshkhas</formname>', '  </mode>', '</NewDataSet>');
+  return L.join(CR);
+}
+function rvBuild() {
+  const R = RVD(), p = P(), rows = (RECV.rows || []).filter(r => r.on);
+  if (!R.bank || !p.persons.find(x => +x.code === +R.bank)) return toast('اول حساب بانک را انتخاب کن', 1);
+  if (!rows.length) return toast('هیچ ردیفی تیک نخورده', 1);
+  const miss = rows.filter(r => !r.bid); if (miss.length) return toast(`${miss.length} نفر به شخص سکان وصل نشده‌اند (مثلاً ${miss[0].name})`, 1);
+  if (rows.some(r => r.amt <= 0)) return toast('ردیف‌های پرداخت به مشتری (مبلغ منفی) را تیک نزن؛ این فایل فقط دریافت است', 1);
+  const d = Core.parseJ(RECV.date); if (!d) return toast('تاریخ را مثل ۱۴۰۵/۱۰/۰۱ بنویس', 1);
+  const doc = +Core.digits(RECV.doc || '') || sekanSalesNext().doc || 1;
+  download(`${safe(filePrefix())}_BankTAshkhas_${safe(Core.jLabel(d.j))}.Foxml`, rvXml(+R.bank, rows, Core.sekanDte(d.g), doc));
+}
+function renderRecv() {
+  const el = $('#recvBody'); if (!el) return; el.innerHTML = ''; personOptions();
+  const p = P(), R = RVD(), fmtN = n => Number(n).toLocaleString('en-US');
+  const fin = h('input', { type: 'file', accept: '.xls,.xlsx', hidden: true });
+  const drop = h('div', { class: 'drop' }, h('span', { class: 'ic' }, '📥'), h('b', {}, 'اکسل گزارش مشتریان صندوق را اینجا بکش'), 'ستون «دریافت و پرداخت طی دوره» خوانده می‌شود', fin);
+  setupDrop(drop, fin, rvLoad);
+  el.append(h('div', { class: 'toolbar' }, h('b', {}, '🏦 دریافت از مشتری (واریز به بانک)'), h('span', { class: 'sp' }),
+    h('button', { onclick: () => syncSekan() }, '🔌 دریافت از سکان'),
+    RECV.rows ? h('button', { class: 'danger', onclick: () => { RECV.rows = null; RECV.file = ''; renderRecv(); } }, '🗑 پاک کردن') : null));
+  if (!p.persons.length) el.append(h('div', { class: 'warn' }, '⚠ لیست اشخاص سکان نیست؛ «🔌 دریافت از سکان» را بزن.'));
+  if (!RECV.rows) { el.append(drop); el.append(h('p', { class: 'muted' }, 'عدد منفی در این ستون یعنی مشتری پول داده؛ برای هر کدام یک ردیف «بانک بدهکار / شخص بستانکار» در یک سند ساخته می‌شود. اسم‌ها خودکار به اشخاص سکان وصل می‌شوند و انتخاب‌های دستی یادش می‌ماند.')); return; }
+  const banks = p.persons.filter(x => rvKey(x.group || '').includes('بانک'));
+  const bankLbl = c => { const x = p.persons.find(y => +y.code === +c); return x ? `${x.code} - ${x.name}` : ''; };
+  const bankIn = h('input', { list: 'dlRvBank', class: 'pick', style: 'min-width:300px', value: bankLbl(R.bank), placeholder: 'حساب بانک سکان…',
+    onchange: e => { const c = codeOf(e.target.value); if (!c || !p.persons.find(x => +x.code === c)) return toast('این حساب در اشخاص سکان نیست', 1); R.bank = c; save(); renderRecv(); } });
+  const dl = h('datalist', { id: 'dlRvBank' }, ...(banks.length ? banks : p.persons).map(x => h('option', { value: `${x.code} - ${x.name}` })));
+  const on = RECV.rows.filter(r => r.on), tot = on.reduce((a, r) => a + r.amt, 0), miss = on.filter(r => !r.bid).length;
+  el.append(h('section', { class: 'sec' }, dl,
+    h('div', { class: 'row' }, h('label', { class: 'fld' }, h('span', {}, 'واریز به حساب'), bankIn),
+      h('label', { class: 'fld' }, h('span', {}, 'تاریخ سند'), h('input', { value: RECV.date, style: 'width:110px', onchange: e => { const d = Core.parseJ(e.target.value.trim()); if (!d) return toast('تاریخ را مثل ۱۴۰۵/۱۰/۰۱ بنویس', 1); RECV.date = Core.jStr(d.j); renderRecv(); } })),
+      h('label', { class: 'fld' }, h('span', {}, 'شماره سند'), h('input', { value: RECV.doc, placeholder: String(sekanSalesNext().doc ?? ''), style: 'width:90px', onchange: e => { RECV.doc = Core.digits(e.target.value.trim()); } }))),
+    h('p', { class: 'muted' }, `فایل: ${RECV.file} · ${on.length} ردیف تیک‌خورده · جمع ${fmtN(tot)} ریال` + (miss ? ` · ${miss} نفر وصل نشده` : ''))));
+  const tb = h('tbody');
+  for (const r of RECV.rows) {
+    const inp = h('input', { list: 'dlPers', class: 'pick', style: 'min-width:240px', value: r.bid ? bankLbl(r.bid) : '', placeholder: 'انتخاب شخص سکان…',
+      onchange: e => { const c = codeOf(e.target.value); if (!c || !p.persons.find(x => +x.code === c)) return toast('شخص در لیست سکان نیست', 1); r.bid = c; if (r.ccode) R.map[r.ccode] = c; R.map['n:' + rvKey(r.name)] = c; save(); renderRecv(); } });
+    tb.append(h('tr', { class: r.amt <= 0 ? 'bad' : '', style: !r.bid && r.on && r.amt > 0 ? 'background:#fff4e6' : '' },
+      h('td', {}, h('input', { type: 'checkbox', checked: r.on, onchange: e => { r.on = e.target.checked; renderRecv(); } })),
+      h('td', {}, r.ccode), h('td', {}, r.name), h('td', { style: 'direction:ltr;text-align:right' }, fmtN(r.amt) + (r.amt <= 0 ? ' (پرداخت به مشتری)' : '')), h('td', {}, inp)));
+  }
+  el.append(h('table', { class: 'mt' }, h('thead', {}, h('tr', {}, ...['', 'کد صندوق', 'مشتری', 'مبلغ دریافتی (ریال)', 'شخص در سکان'].map(t => h('th', {}, t)))), tb));
+  el.append(h('div', { class: 'toolbar' }, h('span', { class: 'sp' }), h('button', { class: 'primary', onclick: rvBuild }, '⬇ ساخت فایل موقت واریز')));
+}
 </script>
 <script>if(location.protocol.startsWith("http")&&"serviceWorker" in navigator)navigator.serviceWorker.register("sw.js");</script><script>// ================= REPORT (per-person purchases by day, from several Excel files) =================
 const REP = { files: [], sel: '', q: '' };
