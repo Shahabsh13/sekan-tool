@@ -3432,6 +3432,9 @@ function renderRecv() {
   el.append(h('table', { class: 'mt' }, h('thead', {}, h('tr', {}, ...['', 'کد صندوق', 'مشتری', 'مبلغ دریافتی (ریال)', 'شخص در سکان'].map(t => h('th', {}, t)))), tb));
   el.append(h('div', { class: 'toolbar' }, h('span', { class: 'sp' }), h('button', { class: 'primary', onclick: rvBuild }, '⬇ ساخت فایل موقت واریز')));
 }
+// this script loads after the first renderAll(), so draw now and on every visit to the tab
+$$('.tab').forEach(b => { if (b.dataset.page === 'pRecv') b.addEventListener('click', () => renderRecv()); });
+try { renderRecv(); } catch (e) { console.error(e); }
 </script>
 <script>if(location.protocol.startsWith("http")&&"serviceWorker" in navigator)navigator.serviceWorker.register("sw.js");</script><script>// ================= REPORT (per-person purchases by day, from several Excel files) =================
 const REP = { files: [], sel: '', q: '' };
