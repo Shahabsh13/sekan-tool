@@ -1426,7 +1426,8 @@ function askType(db) {
 }
 // ---- settings are kept by SekanBridge on the Sekan computer (one file per database + 10 older versions) ----
 let BRIDGE_V = 0, PUSH_T = null, SYNC = '';
-const BR = 'http://localhost:8765';
+let BR = 'http://localhost:8765';
+const BR_PORTS = [8765, 18765, 28765, 47865, 58765];
 async function getCfg(db, v) {
   if (BRIDGE_V < 3) return null;
   try { const r = await fetch(`${BR}/config?db=${encodeURIComponent(db)}${v ? '&v=' + v : ''}`, { cache: 'no-store' }); const d = await r.json(); return d.ok ? d : null; } catch (e) { return null; }
@@ -1814,7 +1815,7 @@ async function syncSekan() {
   let d;
   if (!(await ensureBridge())) return;
   try {
-    const r = await fetch(`http://localhost:8765/data?db=${encodeURIComponent(db)}`, { cache: 'no-store' });
+    const r = await fetch(`${BR}/data?db=${encodeURIComponent(db)}`, { cache: 'no-store' });
     d = await r.json();
   } catch (e) { return toast('دریافت از سکان ناموفق بود', 1); }
   if (!d || !d.ok) return toast('خطای سکان: ' + ((d && d.error) || '؟'), 1);
@@ -1831,7 +1832,11 @@ async function syncSekan() {
 
 let SEKAN_DBS = null, SEKAN_PC = '';
 async function pingBridge() {
-  try { const r = await fetch('http://localhost:8765/ping', { cache: 'no-store' }); const d = await r.json(); return d.ok ? d : null; } catch (e) { return null; }
+  const one = async port => { const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 2500);
+    try { const r = await fetch(`http://localhost:${port}/ping`, { cache: 'no-store', signal: ctl.signal }); const d = await r.json(); if (d.ok) { d._port = port; return d; } } catch (e) {} finally { clearTimeout(t); } throw 0; };
+  const last = +localStorage.getItem('sekanBridgePort') || 8765;
+  try { const d = await one(last); BR = `http://localhost:${last}`; return d; } catch (e) {}
+  try { const d = await Promise.any(BR_PORTS.filter(p => p !== last).map(one)); BR = `http://localhost:${d._port}`; localStorage.setItem('sekanBridgePort', d._port); return d; } catch (e) { return null; }
 }
 // starts SekanBridge in background through the sekanbridge:// link (installed by install.bat), then waits for it
 async function ensureBridge(quiet) {
@@ -2049,7 +2054,7 @@ async function fetchPrices(quiet) {
   if (!(await ensureBridge(quiet))) return;
   if (BRIDGE_V < 11) { if (!quiet) toast('برای خواندن قیمت‌ها SekanBridge جدید را یک بار نصب کن (⬇ دانلود SekanBridge، بعد install.bat)', 1); return; }
   try {
-    const d = await (await fetch(`http://localhost:8765/prices?db=${encodeURIComponent(p.sekanDb)}`, { cache: 'no-store' })).json();
+    const d = await (await fetch(`${BR}/prices?db=${encodeURIComponent(p.sekanDb)}`, { cache: 'no-store' })).json();
     if (!d.ok) throw new Error(d.error || '؟');
     const x = PR(); x.sekan = {}; for (const r of d.prices || []) if (+r.fi > 0) x.sekan[+r.code] = +r.fi;
     x.src = d.source || ''; x.at = Date.now(); save();
@@ -2369,7 +2374,7 @@ async function fillFromStock() {
   if (!(await ensureBridge())) return;
   await refreshSekanNext();
   try {
-    const d = await (await fetch(`http://localhost:8765/stock?db=${encodeURIComponent(p.sekanDb)}`, { cache: 'no-store' })).json();
+    const d = await (await fetch(`${BR}/stock?db=${encodeURIComponent(p.sekanDb)}`, { cache: 'no-store' })).json();
     if (!d.ok) throw new Error(d.error);
     p.stock = {}; for (const s of d.stock) p.stock[+s.code] = +s.qty; save();
   } catch (e) { return toast('دریافت موجودی از سکان ناموفق بود', 1); }
@@ -2396,7 +2401,7 @@ async function fillFromStock() {
 async function refreshSekanNext() {
   const p = P(); if (!p.sekanDb) return false;
   try {
-    const d = await (await fetch(`http://localhost:8765/next?db=${encodeURIComponent(p.sekanDb)}`, { cache: 'no-store' })).json();
+    const d = await (await fetch(`${BR}/next?db=${encodeURIComponent(p.sekanDb)}`, { cache: 'no-store' })).json();
     if (!d.ok || !d.next) return false;
     p.sekanNext = d.next; p.sekanAt = Date.now(); save(); return true;
   } catch (e) { return false; }
