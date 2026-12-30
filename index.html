@@ -1428,7 +1428,7 @@ function askType(db) {
   });
 }
 // ---- settings are kept by SekanBridge on the Sekan computer (one file per database + 10 older versions) ----
-const BR_LATEST = 14; // version of SekanBridge.zip shipped with this app
+const BR_LATEST = 15; // version of SekanBridge.zip shipped with this app
 let BRIDGE_V = 0, PUSH_T = null, SYNC = '';
 let BR = 'http://localhost:8765';
 const BR_PORTS = [8765, 18765, 28765, 47865, 58765];
@@ -1847,7 +1847,7 @@ async function pingBridge() {
 }
 // starts SekanBridge in background through the sekanbridge:// link (installed by install.bat), then waits for it
 async function ensureBridge(quiet) {
-  let d = await pingBridge(); if (d) { SEKAN_DBS = d.dbs; BRIDGE_V = +d.version || 0; brNoAccess(d); if (BRIDGE_V < 14 && !sessionStorage.getItem('brOld')) { sessionStorage.setItem('brOld', 1); toast('SekanBridge قدیمی است؛ SekanBridge.zip جدید را بگیر و install.bat را اجرا کن.', 1); } return d; }
+  let d = await pingBridge(); if (d) { SEKAN_DBS = d.dbs; BRIDGE_V = +d.version || 0; brNoAccess(d); if (BRIDGE_V < 15 && !sessionStorage.getItem('brOld')) { sessionStorage.setItem('brOld', 1); toast('SekanBridge قدیمی است؛ SekanBridge.zip جدید را بگیر و install.bat را اجرا کن.', 1); } return d; }
   if (!quiet) toast('در حال روشن کردن SekanBridge…');
   const f = h('iframe', { style: 'display:none', src: 'sekanbridge://start' }); document.body.append(f); setTimeout(() => f.remove(), 3000);
   for (let i = 0; i < 25; i++) { await new Promise(r => setTimeout(r, 1000)); d = await pingBridge(); if (d) { SEKAN_DBS = d.dbs; BRIDGE_V = +d.version || 0; brNoAccess(d); if (!quiet) toast('SekanBridge وصل شد'); return d; } }
@@ -2010,14 +2010,33 @@ function PR() { const R = P().prod; const x = R.prices = R.prices || {}; x.sekan
 function unitPrice(code) { const x = PR(); if (x.manual[code] > 0) return { fi: +x.manual[code], src: 'manual' }; if (x.sekan[code] > 0) return { fi: +x.sekan[code], src: 'sekan' }; return null; }
 let RBC = null, CM = null; // product-code -> recipe index; per-render cost memo
 // ---- old production documents: find ones written per-unit (ingredients for 1 while more than 1 was built) ----
+function jOf(iso) { const m = /^(\d{4})-(\d\d)-(\d\d)/.exec(iso || ''); if (!m) return ''; try { return Core.jStr(Core.g2j(+m[1], +m[2], +m[3])); } catch (e) { return iso; } }
+async function fixOldBuilds(bad) {
+  const ok = bad.filter(x => /^\d{4}-\d\d-\d\d/.test(x.dte)), miss = bad.length - ok.length;
+  if (!ok.length) return toast('تاریخ سندها از سکان خوانده نشد؛ SekanBridge نسخه ۱۵ لازم است (install.bat).', 1);
+  if (miss && !confirm(`${miss} سند تاریخ ندارد و در ZIP نمی‌آید. ادامه؟`)) return;
+  await refreshSekanNext(); const base = prodNext(); if (!base) return toast('شماره‌های شروع تولید در تنظیمات کامل نیست', 1);
+  try {
+    const zip = new JSZip(); let i = 0, u = base.use;
+    for (const x of ok) {
+      const g = x.dte.slice(0, 10).split('-').map(Number), nums = { doc: base.doc + i, buildId: base.build + i, useId: u };
+      zip.file(`${safe(filePrefix())}_MixBuildFrmBuild1_اصلاح_سند${x.doc}_${safe(x.name)}_${x.q}.Foxml`, Core.buildProd(x.res, x.q, { ...nums, access: Core.nowStamp() }, g, false));
+      i++; u += x.res.items.length;
+    }
+    download(`${safe(filePrefix())}_اصلاح_تولیدهای_قبلی.zip`, await zip.generateAsync({ type: 'blob' }));
+    const end = { doc: base.doc + i, build: base.build + i, use: u };
+    if (confirm('یادت باشد اول سندهای قدیمی را در سکان حذف کنی.\nشماره‌های شروع تولید برای دفعه بعد جلو برود؟\n' + `سند ${end.doc} · ساخت ${end.build} · مصرف ${end.use}`)) { Object.assign(P().prod.next, end); save(); renderSettings(); }
+  } catch (e) { toast(e.message, 1); }
+}
 async function checkOldBuilds() {
   const p = P(); if (!p.sekanDb) return toast('اول دفتر سکان را انتخاب کن', 1);
   if (!(await ensureBridge())) return;
-  if (BRIDGE_V < 14) return toast('برای این بررسی SekanBridge جدید لازم است: ⬇ دانلود SekanBridge، بعد access.bat', 1);
+  if (BRIDGE_V < 15) return toast('برای این بررسی SekanBridge جدید لازم است: ⬇ دانلود SekanBridge، بعد access.bat', 1);
   let d; try { d = await (await fetch(`${BR}/builds?db=${encodeURIComponent(p.sekanDb)}`, { cache: 'no-store' })).json(); if (!d.ok) throw new Error(d.error || '؟'); }
   catch (e) { return toast('خواندن سندهای تولید ناموفق بود: ' + (e.message || e), 1); }
   const kBy = new Map(p.kala.map(k => [+k.code, k])), multi = new Set((d.nbuild || []).filter(x => +x.n > 1).map(x => +x.doc));
   const used = new Map(); for (const u of d.uses || []) { const m = used.get(+u.doc) || new Map(); m.set(+u.code, (m.get(+u.code) || 0) + +u.qty); used.set(+u.doc, m); }
+  const dts = new Map((d.dates || []).map(x => [+x.doc, String(x.d || '')]));
   const near = (a, b) => Math.abs(a - b) <= Math.max(0.001, Math.abs(b) * 0.02);
   const bad = [], other = [], short = new Map(); let ok = 0;
   for (const b of d.builds || []) {
@@ -2029,7 +2048,7 @@ async function checkOldBuilds() {
     if (!its.length) { other.push({ doc, name, q, why: 'فرمول ایراد دارد' }); continue; }
     if (its.every(it => near(u.get(+it.k.code) || 0, it.qty * q))) { ok++; continue; }
     if (its.every(it => near(u.get(+it.k.code) || 0, it.qty))) {
-      bad.push({ doc, name, q });
+      bad.push({ doc, name, q, res: { ...res, product: kp || res.product }, dte: dts.get(doc) || '' });
       for (const it of its) { const s = short.get(+it.k.code) || { k: it.k, v: 0 }; s.v += it.qty * (q - 1); short.set(+it.k.code, s); }
       continue;
     }
@@ -2042,7 +2061,9 @@ async function checkOldBuilds() {
     h('div', { class: 'mhead' }, h('b', {}, 'بررسی سندهای تولید قبلی'), h('button', { onclick: () => dlg.remove() }, '✕')),
     h('div', { class: 'mbody' },
       h('p', {}, `${(d.builds || []).length} سند تولید با بیش از یک عدد · ✓ درست: ${ok} · ⚠ مواد برای یک عدد: ${bad.length} · بررسی دستی: ${other.length}`),
-      bad.length ? h('div', {}, h('h4', {}, '⚠ این سندها مواد را فقط برای یک عدد کم کرده‌اند'), tbl(['شماره مبنا', 'محصول', 'تعداد'], bad.map(x => [x.doc, x.name, fq(x.q)])),
+      bad.length ? h('div', {}, h('h4', {}, '⚠ این سندها مواد را فقط برای یک عدد کم کرده‌اند'), tbl(['شماره مبنا', 'تاریخ', 'محصول', 'تعداد'], bad.map(x => [x.doc, x.dte ? jOf(x.dte) : '؟', x.name, fq(x.q)])),
+        h('p', { class: 'muted' }, 'راه اصلاح: اول این سندها را در سکان حذف کن، بعد فایل‌های درست را (با همان تاریخ‌ها و مواد ضرب‌شده در تعداد) وارد کن.'),
+        h('div', { class: 'row' }, h('button', { class: 'primary', onclick: () => fixOldBuilds(bad) }, '📦 ساخت فایل‌های درست (ZIP)')),
         h('h4', {}, 'کسری مصرف هر ماده (جمع همه سندهای بالا)'), tbl(['ماده', 'کسری', 'واحد'], [...short.values()].sort((a, b) => b.v - a.v).map(x => [x.k.name, fq(x.v), x.k.unit1]))) : h('p', { class: 'ok' }, 'سند اشتباهی پیدا نشد.'),
       other.length ? h('details', {}, h('summary', {}, `بررسی دستی (${other.length})`), tbl(['شماره مبنا', 'محصول', 'تعداد', 'علت'], other.map(x => [x.doc, x.name, fq(x.q), x.why]))) : null)));
   document.body.append(dlg);
