@@ -1844,7 +1844,7 @@ async function pingBridge() {
 }
 // starts SekanBridge in background through the sekanbridge:// link (installed by install.bat), then waits for it
 async function ensureBridge(quiet) {
-  let d = await pingBridge(); if (d) { SEKAN_DBS = d.dbs; BRIDGE_V = +d.version || 0; brNoAccess(d); if (BRIDGE_V < 13 && !sessionStorage.getItem('brOld')) { sessionStorage.setItem('brOld', 1); toast('SekanBridge قدیمی است؛ SekanBridge.zip جدید را بگیر و install.bat را اجرا کن.', 1); } return d; }
+  let d = await pingBridge(); if (d) { SEKAN_DBS = d.dbs; BRIDGE_V = +d.version || 0; brNoAccess(d); if (BRIDGE_V < 14 && !sessionStorage.getItem('brOld')) { sessionStorage.setItem('brOld', 1); toast('SekanBridge قدیمی است؛ SekanBridge.zip جدید را بگیر و install.bat را اجرا کن.', 1); } return d; }
   if (!quiet) toast('در حال روشن کردن SekanBridge…');
   const f = h('iframe', { style: 'display:none', src: 'sekanbridge://start' }); document.body.append(f); setTimeout(() => f.remove(), 3000);
   for (let i = 0; i < 25; i++) { await new Promise(r => setTimeout(r, 1000)); d = await pingBridge(); if (d) { SEKAN_DBS = d.dbs; BRIDGE_V = +d.version || 0; brNoAccess(d); if (!quiet) toast('SekanBridge وصل شد'); return d; } }
@@ -2006,6 +2006,44 @@ function recipeEditor(p, rec) {
 function PR() { const R = P().prod; const x = R.prices = R.prices || {}; x.sekan = x.sekan || {}; x.manual = x.manual || {}; return x; }
 function unitPrice(code) { const x = PR(); if (x.manual[code] > 0) return { fi: +x.manual[code], src: 'manual' }; if (x.sekan[code] > 0) return { fi: +x.sekan[code], src: 'sekan' }; return null; }
 let RBC = null, CM = null; // product-code -> recipe index; per-render cost memo
+// ---- old production documents: find ones written per-unit (ingredients for 1 while more than 1 was built) ----
+async function checkOldBuilds() {
+  const p = P(); if (!p.sekanDb) return toast('اول دفتر سکان را انتخاب کن', 1);
+  if (!(await ensureBridge())) return;
+  if (BRIDGE_V < 14) return toast('برای این بررسی SekanBridge جدید لازم است: ⬇ دانلود SekanBridge، بعد access.bat', 1);
+  let d; try { d = await (await fetch(`${BR}/builds?db=${encodeURIComponent(p.sekanDb)}`, { cache: 'no-store' })).json(); if (!d.ok) throw new Error(d.error || '؟'); }
+  catch (e) { return toast('خواندن سندهای تولید ناموفق بود: ' + (e.message || e), 1); }
+  const kBy = new Map(p.kala.map(k => [+k.code, k])), multi = new Set((d.nbuild || []).filter(x => +x.n > 1).map(x => +x.doc));
+  const used = new Map(); for (const u of d.uses || []) { const m = used.get(+u.doc) || new Map(); m.set(+u.code, (m.get(+u.code) || 0) + +u.qty); used.set(+u.doc, m); }
+  const near = (a, b) => Math.abs(a - b) <= Math.max(0.001, Math.abs(b) * 0.02);
+  const bad = [], other = [], short = new Map(); let ok = 0;
+  for (const b of d.builds || []) {
+    const doc = +b.doc, q = +b.qty, kp = kBy.get(+b.code), name = kp ? kp.name : 'کد ' + b.code;
+    if (multi.has(doc)) { other.push({ doc, name, q, why: 'چند محصول در یک سند' }); continue; }
+    const rec = recipeByCode(p, +b.code); if (!rec) { other.push({ doc, name, q, why: 'فرمول ندارد' }); continue; }
+    const res = Core.resolveRecipe(p, rec, false), u = used.get(doc) || new Map();
+    const its = res.items.filter(it => it.k && it.qty > 0);
+    if (!its.length) { other.push({ doc, name, q, why: 'فرمول ایراد دارد' }); continue; }
+    if (its.every(it => near(u.get(+it.k.code) || 0, it.qty * q))) { ok++; continue; }
+    if (its.every(it => near(u.get(+it.k.code) || 0, it.qty))) {
+      bad.push({ doc, name, q });
+      for (const it of its) { const s = short.get(+it.k.code) || { k: it.k, v: 0 }; s.v += it.qty * (q - 1); short.set(+it.k.code, s); }
+      continue;
+    }
+    other.push({ doc, name, q, why: 'مصرف با فرمول فعلی نمی‌خواند (شاید فرمول عوض شده یا دستی ثبت شده)' });
+  }
+  bad.sort((a, b) => a.doc - b.doc); other.sort((a, b) => a.doc - b.doc);
+  const fq = v => (Math.round(v * 1000) / 1000).toLocaleString('fa-IR');
+  const tbl = (head, rows) => h('table', { class: 'lst' }, h('thead', {}, h('tr', {}, ...head.map(x => h('th', {}, x)))), h('tbody', {}, ...rows.map(r => h('tr', {}, ...r.map(c => h('td', {}, String(c)))))));
+  const dlg = h('div', { class: 'overlay', onclick: e => { if (e.target === dlg) dlg.remove(); } }, h('div', { class: 'mbox' },
+    h('div', { class: 'mhead' }, h('b', {}, 'بررسی سندهای تولید قبلی'), h('button', { onclick: () => dlg.remove() }, '✕')),
+    h('div', { class: 'mbody' },
+      h('p', {}, `${(d.builds || []).length} سند تولید با بیش از یک عدد · ✓ درست: ${ok} · ⚠ مواد برای یک عدد: ${bad.length} · بررسی دستی: ${other.length}`),
+      bad.length ? h('div', {}, h('h4', {}, '⚠ این سندها مواد را فقط برای یک عدد کم کرده‌اند'), tbl(['شماره مبنا', 'محصول', 'تعداد'], bad.map(x => [x.doc, x.name, fq(x.q)])),
+        h('h4', {}, 'کسری مصرف هر ماده (جمع همه سندهای بالا)'), tbl(['ماده', 'کسری', 'واحد'], [...short.values()].sort((a, b) => b.v - a.v).map(x => [x.k.name, fq(x.v), x.k.unit1]))) : h('p', { class: 'ok' }, 'سند اشتباهی پیدا نشد.'),
+      other.length ? h('details', {}, h('summary', {}, `بررسی دستی (${other.length})`), tbl(['شماره مبنا', 'محصول', 'تعداد', 'علت'], other.map(x => [x.doc, x.name, fq(x.q), x.why]))) : null)));
+  document.body.append(dlg);
+}
 function recipeByCode(p, code) {
   const R = p.prod, sig = R.recipes.length + '|' + JSON.stringify(R.prodMap);
   if (!RBC || RBC.r !== R.recipes || RBC.k !== p.kala || RBC.sig !== sig) {
@@ -2267,7 +2305,8 @@ function prodSettings(p) {
       h('div', { class: 'row' },
         h('button', { class: 'primary', onclick: () => openRecipes() }, `📋 لیست فرمول‌ها (${names.length})`),
         bad ? h('span', { class: 'bad' }, `⚠ ${bad} فرمول ایراد دارد`) : names.length ? h('span', { class: 'ok' }, '✓ همه فرمول‌ها سالم') : null),
-      h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: R.perUnit === true, onchange: e => { R.perUnit = e.target.checked; save(); renderProd(); } }), 'در فایل مقدار مواد برای یک عدد نوشته شود (سکان ضرب نمی‌کند؛ فقط اگر مطمئنی روشن کن)')),
+      h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: R.perUnit === true, onchange: e => { R.perUnit = e.target.checked; save(); renderProd(); } }), 'در فایل مقدار مواد برای یک عدد نوشته شود (سکان ضرب نمی‌کند؛ فقط اگر مطمئنی روشن کن)'),
+      h('div', { class: 'row' }, h('button', { onclick: () => checkOldBuilds() }, '🔎 بررسی سندهای تولید قبلی'))),
     sec('شماره‌های داخل فایل تولید',
       h('p', { class: 'muted' }, 'سکان شماره سند را خودش می‌دهد، ولی ردیف ساخت و مصرف باید عدد معتبر باشد. خالی بماند، آخرین شماره‌های سالم (۵۵۷ / ۲۳۴ / ۴۳۳) استفاده می‌شود و بعد از هر خروجی جلو می‌رود.'),
       h('div', { class: 'row' }, ...[['doc', 'شماره سند'], ['build', 'ردیف ساخت (build id)'], ['use', 'ردیف مصرف (use id)']]
