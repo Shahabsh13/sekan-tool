@@ -1485,7 +1485,8 @@ function connDlg(st) {
   const dlg = h('div', { class: 'overlay', onclick: e => { if (e.target === dlg) dlg.remove(); } }, h('div', { class: 'mbox' },
     h('div', { class: 'mhead' }, h('b', {}, M[0]), h('button', { class: 'x', onclick: () => dlg.remove() }, '✕')),
     h('div', { class: 'mbody' }, h('p', {}, M[1]), M[2] ? steps : null,
-      st === 'ok' ? h('div', {}, h('p', { class: BRIDGE_V < BR_LATEST ? 'bad' : 'muted' }, `نسخه SekanBridge این کامپیوتر: ${BRIDGE_V}${BRIDGE_V < BR_LATEST ? ` — نسخه ${BR_LATEST} آمده؛ دانلودش کن و install.bat را اجرا کن (رمز sa را یک بار می‌پرسد).` : ' (آخرین نسخه)'}`), h('div', { class: 'row' }, zip)) : null,
+      st === 'ok' ? h('div', {}, h('p', { class: BRIDGE_V < BR_LATEST ? 'bad' : 'muted' }, `نسخه SekanBridge این کامپیوتر: ${BRIDGE_V}${BRIDGE_V < BR_LATEST ? ` — نسخه ${BR_LATEST} آمده.` : ' (آخرین نسخه)'}`), h('div', { class: 'row' }, zip, h('button', { onclick: async () => { dlg.remove(); BRIDGE_V = 0; await bootBridge(); toast(BRIDGE_V ? `SekanBridge نسخه ${BRIDGE_V}` : 'SekanBridge جواب نداد', !BRIDGE_V || BRIDGE_V < BR_LATEST); connDlg(BRIDGE_V ? 'ok' : 'off'); } }, '🔄 رفرش')),
+        BRIDGE_V < BR_LATEST ? h('p', { class: 'muted' }, 'فقط دانلود کافی نیست: زیپ را باز کن، install.bat را اجرا کن تا تمام شود، بعد «رفرش» را بزن.') : null) : null,
       h('div', { class: 'row' }, M[2] ? zip : null,
         st !== 'ok' && st !== 'nodb' ? h('button', { onclick: async () => { dlg.remove(); const d = await ensureBridge(); if (d) { await bootBridge(); if (SYNC === 'err') push(); } } }, '🔄 دوباره امتحان کن') : null))));
   document.body.append(dlg);
