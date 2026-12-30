@@ -1428,7 +1428,7 @@ function askType(db) {
   });
 }
 // ---- settings are kept by SekanBridge on the Sekan computer (one file per database + 10 older versions) ----
-const BR_LATEST = 16; // version of SekanBridge.zip shipped with this app
+const BR_LATEST = 17; // version of SekanBridge.zip shipped with this app
 let BRIDGE_V = 0, PUSH_T = null, SYNC = '';
 let BR = 'http://localhost:8765';
 const BR_PORTS = [8765, 18765, 28765, 47865, 58765];
@@ -2036,7 +2036,11 @@ async function checkOldBuilds() {
   catch (e) { return toast('خواندن سندهای تولید ناموفق بود: ' + (e.message || e), 1); }
   const kBy = new Map(p.kala.map(k => [+k.code, k])), multi = new Set((d.nbuild || []).filter(x => +x.n > 1).map(x => +x.doc));
   const used = new Map(); for (const u of d.uses || []) { const m = used.get(+u.doc) || new Map(); m.set(+u.code, (m.get(+u.code) || 0) + +u.qty); used.set(+u.doc, m); }
-  const dts = new Map((d.dates || []).map(x => [+x.doc, String(x.d || '')]));
+  const dts = new Map((d.dates || []).map(x => [+x.doc, String(x.d || '')])), dsr = new Map((d.dates || []).map(x => [+x.doc, x.src || d.dsrc]));
+  const ncols = d.numcols || [], nby = new Map((d.nums || []).map(x => [+x.doc, x]));
+  const ncLabel = c => ({ 'Asnad.DocNum': 'شماره سند', 'Document.DocNum': 'شماره سند', 'Asnad.DocId': 'DocId' })[c] || c;
+  const numCells = doc => ncols.map(c => (nby.get(doc) || {})[c] ?? '');
+  const dCell = x => x.dte ? jOf(x.dte) + (dsr.get(x.doc) && dsr.get(x.doc) !== d.dsrc ? ' *' : '') : '؟';
   const near = (a, b) => Math.abs(a - b) <= Math.max(0.001, Math.abs(b) * 0.02);
   const bad = [], other = [], short = new Map(); let ok = 0;
   for (const b of d.builds || []) {
@@ -2063,11 +2067,12 @@ async function checkOldBuilds() {
     h('div', { class: 'mbody' },
       h('p', { class: d.dsrc ? 'muted' : 'bad' }, d.dsrc ? `تاریخ سندها از جدول ${d.dsrc} سکان خوانده شد؛ قبل از حذف، تاریخ یکی دو سند را با خود سکان مقایسه کن.` : 'تاریخ سندها خوانده نشد' + (d.dateErr ? ': ' + d.dateErr : '') + (d.dtry ? ' · ' + Object.entries(d.dtry).map(([k, v]) => k + '=' + v).join('، ') : '')),
       h('p', {}, `${(d.builds || []).length} سند تولید با بیش از یک عدد · ✓ درست: ${ok} · ⚠ مواد برای یک عدد: ${bad.length} · بررسی دستی: ${other.length}`),
-      bad.length ? h('div', {}, h('h4', {}, '⚠ این سندها مواد را فقط برای یک عدد کم کرده‌اند'), tbl(['شماره مبنا', 'تاریخ', 'محصول', 'تعداد'], bad.map(x => [x.doc, x.dte ? jOf(x.dte) : '؟', x.name, fq(x.q)])),
+      bad.length ? h('div', {}, h('h4', {}, '⚠ این سندها مواد را فقط برای یک عدد کم کرده‌اند'), tbl(['شماره مبنا', ...ncols.map(ncLabel), 'تاریخ', 'محصول', 'تعداد'], bad.map(x => [x.doc, ...numCells(x.doc), dCell(x), x.name, fq(x.q)])),
+        [...dsr.values()].some(v => v !== d.dsrc) ? h('p', { class: 'muted' }, '* تاریخ از جدول دیگری خوانده شده؛ حتماً با سکان چک کن.') : null,
         h('p', { class: 'muted' }, 'راه اصلاح: اول این سندها را در سکان حذف کن، بعد فایل‌های درست را (با همان تاریخ‌ها و مواد ضرب‌شده در تعداد) وارد کن.'),
         h('div', { class: 'row' }, h('button', { class: 'primary', onclick: () => fixOldBuilds(bad) }, '📦 ساخت فایل‌های درست (ZIP)')),
         h('h4', {}, 'کسری مصرف هر ماده (جمع همه سندهای بالا)'), tbl(['ماده', 'کسری', 'واحد'], [...short.values()].sort((a, b) => b.v - a.v).map(x => [x.k.name, fq(x.v), x.k.unit1]))) : h('p', { class: 'ok' }, 'سند اشتباهی پیدا نشد.'),
-      other.length ? h('details', {}, h('summary', {}, `بررسی دستی (${other.length})`), tbl(['شماره مبنا', 'محصول', 'تعداد', 'علت'], other.map(x => [x.doc, x.name, fq(x.q), x.why]))) : null)));
+      other.length ? h('details', {}, h('summary', {}, `بررسی دستی (${other.length})`), tbl(['شماره مبنا', ...ncols.map(ncLabel), 'محصول', 'تعداد', 'علت'], other.map(x => [x.doc, ...numCells(x.doc), x.name, fq(x.q), x.why]))) : null)));
   document.body.append(dlg);
 }
 function recipeByCode(p, code) {
