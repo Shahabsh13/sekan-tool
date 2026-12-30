@@ -1840,11 +1840,11 @@ async function pingBridge() {
 }
 // starts SekanBridge in background through the sekanbridge:// link (installed by install.bat), then waits for it
 async function ensureBridge(quiet) {
-  let d = await pingBridge(); if (d) { SEKAN_DBS = d.dbs; BRIDGE_V = +d.version || 0; return d; }
+  let d = await pingBridge(); if (d) { SEKAN_DBS = d.dbs; BRIDGE_V = +d.version || 0; if (BRIDGE_V < 12 && !sessionStorage.getItem('brOld')) { sessionStorage.setItem('brOld', 1); toast('SekanBridge قدیمی است؛ SekanBridge.zip جدید را بگیر و install.bat را اجرا کن.', 1); } return d; }
   if (!quiet) toast('در حال روشن کردن SekanBridge…');
   const f = h('iframe', { style: 'display:none', src: 'sekanbridge://start' }); document.body.append(f); setTimeout(() => f.remove(), 3000);
   for (let i = 0; i < 25; i++) { await new Promise(r => setTimeout(r, 1000)); d = await pingBridge(); if (d) { SEKAN_DBS = d.dbs; BRIDGE_V = +d.version || 0; if (!quiet) toast('SekanBridge وصل شد'); return d; } }
-  if (!quiet) toast('SekanBridge روشن نشد؛ install.bat را روی این کامپیوتر اجرا کرده‌ای؟', 1); return null;
+  if (!quiet) toast('SekanBridge روشن نشد. فایل test.bat (داخل SekanBridge.zip) را اجرا کن تا علت را نشان دهد؛ اگر نصب نکرده‌ای، install.bat را اجرا کن.', 1); return null;
 }
 </script>
 <script>// ================= LIST MODALS =================
