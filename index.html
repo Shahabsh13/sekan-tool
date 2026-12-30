@@ -1431,6 +1431,7 @@ function askType(db) {
 let BRIDGE_V = 0, PUSH_T = null, SYNC = '';
 let BR = 'http://localhost:8765';
 const BR_PORTS = [8765, 18765, 28765, 47865, 58765];
+function brNoAccess(d) { const n = (d && d.noaccess) || []; if (n.length && !sessionStorage.getItem('brNoAcc')) { sessionStorage.setItem('brNoAcc', 1); toast('SekanBridge به این دفترها دسترسی ندارد: ' + n.join('، ') + ' — فایل access.bat (داخل SekanBridge.zip جدید) را اجرا کن و رمز sa را بده.', 1); } }
 async function getCfg(db, v) {
   if (BRIDGE_V < 3) return null;
   try { const r = await fetch(`${BR}/config?db=${encodeURIComponent(db)}${v ? '&v=' + v : ''}`, { cache: 'no-store' }); const d = await r.json(); return d.ok ? d : null; } catch (e) { return null; }
@@ -1843,10 +1844,10 @@ async function pingBridge() {
 }
 // starts SekanBridge in background through the sekanbridge:// link (installed by install.bat), then waits for it
 async function ensureBridge(quiet) {
-  let d = await pingBridge(); if (d) { SEKAN_DBS = d.dbs; BRIDGE_V = +d.version || 0; if (BRIDGE_V < 12 && !sessionStorage.getItem('brOld')) { sessionStorage.setItem('brOld', 1); toast('SekanBridge قدیمی است؛ SekanBridge.zip جدید را بگیر و install.bat را اجرا کن.', 1); } return d; }
+  let d = await pingBridge(); if (d) { SEKAN_DBS = d.dbs; BRIDGE_V = +d.version || 0; brNoAccess(d); if (BRIDGE_V < 13 && !sessionStorage.getItem('brOld')) { sessionStorage.setItem('brOld', 1); toast('SekanBridge قدیمی است؛ SekanBridge.zip جدید را بگیر و install.bat را اجرا کن.', 1); } return d; }
   if (!quiet) toast('در حال روشن کردن SekanBridge…');
   const f = h('iframe', { style: 'display:none', src: 'sekanbridge://start' }); document.body.append(f); setTimeout(() => f.remove(), 3000);
-  for (let i = 0; i < 25; i++) { await new Promise(r => setTimeout(r, 1000)); d = await pingBridge(); if (d) { SEKAN_DBS = d.dbs; BRIDGE_V = +d.version || 0; if (!quiet) toast('SekanBridge وصل شد'); return d; } }
+  for (let i = 0; i < 25; i++) { await new Promise(r => setTimeout(r, 1000)); d = await pingBridge(); if (d) { SEKAN_DBS = d.dbs; BRIDGE_V = +d.version || 0; brNoAccess(d); if (!quiet) toast('SekanBridge وصل شد'); return d; } }
   if (!quiet) toast('SekanBridge روشن نشد. فایل test.bat (داخل SekanBridge.zip) را اجرا کن تا علت را نشان دهد؛ اگر نصب نکرده‌ای، install.bat را اجرا کن.', 1); return null;
 }
 </script>
