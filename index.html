@@ -1344,7 +1344,7 @@ function newProfile(name) {
       units: { 'کیلوگرم': 1, 'سی سی': 2, 'گرم': 3, 'ورق': 4, 'بسته': 5, 'اسلایس': 6, 'کارتن': 7, 'عدد': 31 }, itemMap: {}, custMap: {}, weights: [], expenseCusts: ['قهوه و نبات پرسنلی'] },
     prod: newProd() };
 }
-function newProd() { return { recipes: [], itemMap: {}, prodMap: {}, yields: {}, salesMap: {}, next: { doc: '', build: '', use: '' }, perUnit: true, prices: { sekan: {}, manual: {}, src: '', at: 0 } }; }
+function newProd() { return { recipes: [], itemMap: {}, prodMap: {}, yields: {}, salesMap: {}, next: { doc: '', build: '', use: '' }, perUnit: false, perUnitV: 2, prices: { sekan: {}, manual: {}, src: '', at: 0 } }; }
 let DB = (() => { try { return JSON.parse(localStorage.getItem(KEY)) || null; } catch { return null; } })();
 if (!DB || !DB.profiles) DB = { profiles: {}, active: '' };
 // v20: one set of settings per Sekan database (key 'db:<name>'); old profiles are re-keyed by their sekanDb
@@ -1356,7 +1356,7 @@ if (!DB.v2) {
 if (!Object.keys(DB.profiles).length) { DB.profiles = { p1: Object.assign(newProfile('بدون دفتر'), { placeholder: true }) }; DB.active = 'p1'; }
 if (!DB.profiles[DB.active]) DB.active = Object.keys(DB.profiles)[0];
 const filePrefix = (p = P()) => p.sekanDb || p.prefix || p.name; // Sekan lists only <db>_<form>_*.Foxml
-const normProfile = d => { const p = Object.assign(newProfile(d.name || d.sekanDb || 'بدون نام'), d); p.prod = Object.assign(newProd(), d.prod || {}); if (p.sales) { p.sales.units = Object.assign({}, newProfile('').sales.units, p.sales.units || {}); if (!Array.isArray(p.sales.expenseCusts)) p.sales.expenseCusts = ['قهوه و نبات پرسنلی']; } return p; };
+const normProfile = d => { const p = Object.assign(newProfile(d.name || d.sekanDb || 'بدون نام'), d); p.prod = Object.assign(newProd(), d.prod || {}); if (p.prod.perUnitV !== 2) { p.prod.perUnit = false; p.prod.perUnitV = 2; } if (p.sales) { p.sales.units = Object.assign({}, newProfile('').sales.units, p.sales.units || {}); if (!Array.isArray(p.sales.expenseCusts)) p.sales.expenseCusts = ['قهوه و نبات پرسنلی']; } return p; };
 for (const k of Object.keys(DB.profiles)) DB.profiles[k] = normProfile(DB.profiles[k]);
 const dbJson = o => JSON.stringify(o, (k, v) => k.startsWith('_') ? undefined : v);
 const saveLocal = () => localStorage.setItem(KEY, dbJson(DB));
@@ -2154,7 +2154,7 @@ function computeProd() {
 }
 function prodFile(o) {
   const d = Core.parseJ(o.date); if (!d) throw new Error('تاریخ نامعتبر');
-  const xml = Core.buildProd(o.res, o.it.qty, { ...o.nums, access: Core.nowStamp() }, d.g, P().prod.perUnit !== false);
+  const xml = Core.buildProd(o.res, o.it.qty, { ...o.nums, access: Core.nowStamp() }, d.g, P().prod.perUnit === true);
   return { name: `${safe(filePrefix())}_MixBuildFrmBuild1_${safe(Core.jLabel(d.j))}_${safe(o.res.product.name)}_${o.it.qty}.Foxml`, xml };
 }
 function renderProd() {
@@ -2267,7 +2267,7 @@ function prodSettings(p) {
       h('div', { class: 'row' },
         h('button', { class: 'primary', onclick: () => openRecipes() }, `📋 لیست فرمول‌ها (${names.length})`),
         bad ? h('span', { class: 'bad' }, `⚠ ${bad} فرمول ایراد دارد`) : names.length ? h('span', { class: 'ok' }, '✓ همه فرمول‌ها سالم') : null),
-      h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: R.perUnit !== false, onchange: e => { R.perUnit = e.target.checked; save(); renderProd(); } }), 'در فایل مقدار مواد برای یک عدد نوشته شود (مثل نمونه سکان)')),
+      h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: R.perUnit === true, onchange: e => { R.perUnit = e.target.checked; save(); renderProd(); } }), 'در فایل مقدار مواد برای یک عدد نوشته شود (سکان ضرب نمی‌کند؛ فقط اگر مطمئنی روشن کن)')),
     sec('شماره‌های داخل فایل تولید',
       h('p', { class: 'muted' }, 'سکان شماره سند را خودش می‌دهد، ولی ردیف ساخت و مصرف باید عدد معتبر باشد. خالی بماند، آخرین شماره‌های سالم (۵۵۷ / ۲۳۴ / ۴۳۳) استفاده می‌شود و بعد از هر خروجی جلو می‌رود.'),
       h('div', { class: 'row' }, ...[['doc', 'شماره سند'], ['build', 'ردیف ساخت (build id)'], ['use', 'ردیف مصرف (use id)']]
