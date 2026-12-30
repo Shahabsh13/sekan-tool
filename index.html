@@ -1814,10 +1814,10 @@ async function syncSekan() {
   if (!db) return toast('این مجموعه به دفتر سکان وصل نیست (تنظیمات)', 1);
   let d;
   if (!(await ensureBridge())) return;
-  try {
-    const r = await fetch(`${BR}/data?db=${encodeURIComponent(db)}`, { cache: 'no-store' });
-    d = await r.json();
-  } catch (e) { return toast('دریافت از سکان ناموفق بود', 1); }
+  for (let t = 0; t < 2 && !d; t++) {
+    try { const r = await fetch(`${BR}/data?db=${encodeURIComponent(db)}`, { cache: 'no-store' }); d = await r.json(); }
+    catch (e) { if (t || !(await ensureBridge(true))) return toast('دریافت از سکان ناموفق بود (' + (e.message || e) + '). SekanBridge وسط کار بسته شد؛ test.bat را اجرا کن و دوباره بزن.', 1); }
+  }
   if (!d || !d.ok) return toast('خطای سکان: ' + ((d && d.error) || '؟'), 1);
   const fix = s => String(s ?? '').trim();
   p.kala = d.kala.map(k => ({ code: +k.code, name: fix(k.name), desc: fix(k.desc), unit1: fix(k.unit1) || 'عدد', unit2: fix(k.unit2), ratio: +k.ratio || 0, sell: +k.sell || 0, uid1: +k.uid1 || 0, uid2: +k.uid2 || 0, bcode: String(k.bcode ?? '').trim() }));
@@ -1938,6 +1938,11 @@ function recipesBody() {
       const recs = Core.parseRecipes(await readRows(f));
       if (R.recipes.length && !confirm(`${recs.length} فرمول خوانده شد. جایگزین فرمول‌های فعلی شود؟ (تطبیق‌ها می‌مانند)`)) return;
       R.recipes = recs; save(); toast(`${recs.length} فرمول وارد شد`); renderModal(); }),
+      importBtn('➕ افزودن از اکسل (بقیه می‌مانند)', async f => {
+        const recs = Core.parseRecipes(await readRows(f)); let add = 0, rep = 0;
+        for (const r of recs) { const i = R.recipes.findIndex(x => Core.norm(x.name) === Core.norm(r.name) && (x.date || '') === (r.date || ''));
+          if (i >= 0) { r.per = R.recipes[i].per; if (!r.per) delete r.per; R.recipes[i] = r; rep++; } else { R.recipes.push(r); add++; } }
+        save(); toast(`${add} فرمول اضافه شد، ${rep} فرمول به‌روز شد`); renderModal(); renderProd(); }),
       h('button', { class: 'danger', onclick: () => { if (!R.recipes.length || !confirm('همه فرمول‌ها پاک شوند؟')) return; R.recipes = []; save(); renderModal(); } }, 'پاک کردن همه')),
     h('div', { class: 'addrow' }, h('b', {}, '+ فرمول جدید برای: '), pick, pend ? h('small', { class: 'muted' }, `(کالای صندوق: ${pend})`) : null, from,
       h('button', { class: 'primary', onclick: () => {
