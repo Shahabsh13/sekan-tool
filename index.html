@@ -2042,9 +2042,11 @@ async function checkOldBuilds() {
   const numCells = doc => ncols.map(c => (nby.get(doc) || {})[c] ?? '');
   const dCell = x => x.dte ? jOf(x.dte) + (dsr.get(x.doc) && dsr.get(x.doc) !== d.dsrc ? ' *' : '') : '؟';
   const near = (a, b) => Math.abs(a - b) <= Math.max(0.001, Math.abs(b) * 0.02);
-  const bad = [], other = [], short = new Map(); let ok = 0;
+  const bad = [], other = [], short = new Map(), gone0 = []; let ok = 0;
+  const live = d.dsrc ? new Set((d.dates || []).filter(x => !x.src || x.src === d.dsrc).map(x => +x.doc)) : null; // in the accounting table = not deleted
   for (const b of d.builds || []) {
     const doc = +b.doc, q = +b.qty, kp = kBy.get(+b.code), name = kp ? kp.name : 'کد ' + b.code;
+    if (live && !live.has(doc)) { if (!gone0.some(g => g.doc === doc)) gone0.push({ doc, name, q, dte: dts.get(doc) || '' }); continue; }
     if (multi.has(doc)) { other.push({ doc, name, q, why: 'چند محصول در یک سند' }); continue; }
     const rec = recipeByCode(p, +b.code); if (!rec) { other.push({ doc, name, q, why: 'فرمول ندارد' }); continue; }
     const res = Core.resolveRecipe(p, rec, false), u = used.get(doc) || new Map();
@@ -2088,8 +2090,9 @@ async function checkOldBuilds() {
     h('div', { class: 'mhead' }, h('b', {}, 'بررسی سندهای تولید قبلی'), h('button', { onclick: () => dlg.remove() }, '✕')),
     h('div', { class: 'mbody' },
       h('p', { class: d.dsrc ? 'muted' : 'bad' }, d.dsrc ? `تاریخ سندها از جدول ${d.dsrc} سکان خوانده شد؛ قبل از حذف، تاریخ یکی دو سند را با خود سکان مقایسه کن.` : 'تاریخ سندها خوانده نشد' + (d.dateErr ? ': ' + d.dateErr : '') + (d.dtry ? ' · ' + Object.entries(d.dtry).map(([k, v]) => k + '=' + v).join('، ') : '')),
-      h('p', {}, `${(d.builds || []).length} سند تولید با بیش از یک عدد · ✓ درست: ${ok} · ⚠ مواد برای یک عدد: ${bad.length} · بررسی دستی: ${other.length}`),
+      h('p', {}, `${(d.builds || []).length} سند تولید با بیش از یک عدد · ✓ درست: ${ok} · ⚠ مواد برای یک عدد: ${bad.length} · بررسی دستی: ${other.length}` + (gone0.length ? ` · حذف‌شده: ${gone0.length}` : '')),
       badBox,
+      gone0.length ? h('details', {}, h('summary', {}, `حذف‌شده در سکان / سطل بازیافت (${gone0.length.toLocaleString('fa-IR')}) — کاری لازم نیست`), tbl(['شماره ثابت (مبنا)', 'تاریخ', 'محصول', 'تعداد'], gone0.map(x => [x.doc, x.dte ? jOf(x.dte) : '؟', x.name, fq(x.q)]))) : null,
       other.length ? h('details', {}, h('summary', {}, `بررسی دستی (${other.length})`), tbl(['شماره ثابت (مبنا)', ...ncols.map(ncLabel), 'محصول', 'تعداد', 'علت'], other.map(x => [x.doc, ...numCells(x.doc), x.name, fq(x.q), x.why]))) : null)));
   document.body.append(dlg);
 }
