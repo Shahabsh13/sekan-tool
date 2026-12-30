@@ -1428,7 +1428,7 @@ function askType(db) {
   });
 }
 // ---- settings are kept by SekanBridge on the Sekan computer (one file per database + 10 older versions) ----
-const BR_LATEST = 17; // version of SekanBridge.zip shipped with this app
+const BR_LATEST = 18; // version of SekanBridge.zip shipped with this app
 let BRIDGE_V = 0, PUSH_T = null, SYNC = '';
 let BR = 'http://localhost:8765';
 const BR_PORTS = [8765, 18765, 28765, 47865, 58765];
@@ -2065,7 +2065,12 @@ async function checkOldBuilds() {
   const fq = v => (Math.round(v * 1000) / 1000).toLocaleString('fa-IR');
   const tbl = (head, rows) => h('table', { class: 'lst' }, h('thead', {}, h('tr', {}, ...head.map(x => h('th', {}, x)))), h('tbody', {}, ...rows.map(r => h('tr', {}, ...r.map(c => h('td', {}, String(c)))))));
   // each found document can be dropped (✕): it leaves the table, the ZIP and the shortfall
-  const drop = new Set(), badBox = h('div', {});
+  const drop = new Set(), badBox = h('div', {}), diffBox = h('div', {});
+  const snapCall = async (op, docs) => {
+    if (BRIDGE_V < 18) { toast('SekanBridge نسخه ۱۸ لازم است: SekanBridge.zip جدید → install.bat', 1); return null; }
+    try { const r = await (await fetch(`${BR}/${op}?db=${encodeURIComponent(p.sekanDb)}&docs=${docs.join(',')}`, { cache: 'no-store' })).json(); if (!r.ok) throw new Error(r.error || '؟'); return r; }
+    catch (e) { toast('ناموفق: ' + (e.message || e), 1); return null; }
+  };
   const td = (c, a) => h('td', a || {}, c);
   function drawBad() {
     badBox.innerHTML = '';
@@ -2083,6 +2088,13 @@ async function checkOldBuilds() {
         h('div', { class: 'row' }, ...gone.map(x => h('button', { title: 'برگردان', onclick: () => { drop.delete(x.doc); drawBad(); } }, `↩ ${x.doc} · ${x.name}`)))) : null,
       h('p', { class: 'muted' }, 'راه اصلاح: اول این سندها را در سکان حذف کن، بعد فایل‌های درست را (با همان تاریخ‌ها و مواد ضرب‌شده در تعداد) وارد کن.'),
       h('div', { class: 'row' }, h('button', { class: 'primary', disabled: !keep.length, onclick: () => { const k = keep.slice(); k.dateErr = bad.dateErr; fixOldBuilds(k); } }, `📦 ساخت فایل‌های درست (ZIP، ${keep.length.toLocaleString('fa-IR')} سند)`)),
+      h('details', {}, h('summary', {}, '🧪 حذف گروهی از سکان (مرحله یادگیری)'),
+        h('p', { class: 'muted' }, 'اول باید ببینیم سکان موقع حذف یک سند دقیقاً چه چیزهایی را پاک یا به سطل منتقل می‌کند. این مرحله چیزی را حذف نمی‌کند؛ فقط می‌خواند.'),
+        h('ol', {}, h('li', {}, '«۱. عکس قبل» را بزن.'), h('li', {}, `در خود سکان فقط یکی از سندهای بالا را حذف کن (مثلاً ${keep[0] ? keep[0].doc : '…'}).`), h('li', {}, '«۲. مقایسه» را بزن و از نتیجه اسکرین‌شات بفرست.')),
+        h('div', { class: 'row' },
+          h('button', { onclick: async () => { const r = await snapCall('snap', keep.map(x => x.doc)); if (r) toast(`عکس گرفته شد (${r.tables} ردیف شمارش). حالا یک سند را در سکان حذف کن.`); } }, '📸 ۱. عکس قبل'),
+          h('button', { onclick: async () => { const r = await snapCall('diff', keep.map(x => x.doc)); if (r) { diffBox.innerHTML = ''; diffBox.append(r.changes && r.changes.length ? tbl(['نوع', 'جدول', 'شماره ثابت', 'قبل', 'بعد'], r.changes.map(c => [c.kind === 'D' ? 'سند' : 'کل جدول', c.table, c.doc, c.before, c.after])) : h('p', { class: 'bad' }, 'تغییری دیده نشد؛ سند را در سکان حذف کرده‌ای؟')); } } }, '🔍 ۲. مقایسه')),
+        diffBox),
       h('h4', {}, 'کسری مصرف هر ماده (جمع سندهای بالا)'), tbl(['ماده', 'کسری', 'واحد'], [...sh.values()].sort((a, b) => b.v - a.v).map(x => [x.k.name, fq(x.v), x.k.unit1]))].filter(Boolean));
   }
   drawBad();
