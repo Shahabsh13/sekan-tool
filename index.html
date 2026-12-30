@@ -2053,7 +2053,7 @@ async function checkOldBuilds() {
     if (!its.length) { other.push({ doc, name, q, why: 'فرمول ایراد دارد' }); continue; }
     if ([...need].every(([c, x]) => near(u.get(c) || 0, x.v * q))) { ok++; continue; }
     if ([...need].every(([c, x]) => near(u.get(c) || 0, x.v))) {
-      bad.push({ doc, name, q, res: { ...res, items: its, product: kp || res.product }, dte: dts.get(doc) || '' });
+      bad.push({ doc, name, q, need, res: { ...res, items: its, product: kp || res.product }, dte: dts.get(doc) || '' });
       for (const [c, x] of need) { const s = short.get(c) || { k: x.k, v: 0 }; s.v += x.v * (q - 1); short.set(c, s); }
       continue;
     }
@@ -2062,16 +2062,34 @@ async function checkOldBuilds() {
   bad.sort((a, b) => a.doc - b.doc); other.sort((a, b) => a.doc - b.doc); bad.dateErr = d.dateErr || '';
   const fq = v => (Math.round(v * 1000) / 1000).toLocaleString('fa-IR');
   const tbl = (head, rows) => h('table', { class: 'lst' }, h('thead', {}, h('tr', {}, ...head.map(x => h('th', {}, x)))), h('tbody', {}, ...rows.map(r => h('tr', {}, ...r.map(c => h('td', {}, String(c)))))));
+  // each found document can be dropped (✕): it leaves the table, the ZIP and the shortfall
+  const drop = new Set(), badBox = h('div', {});
+  const td = (c, a) => h('td', a || {}, c);
+  function drawBad() {
+    badBox.innerHTML = '';
+    if (!bad.length) { badBox.append(h('p', { class: 'ok' }, 'سند اشتباهی پیدا نشد.')); return; }
+    const keep = bad.filter(x => !drop.has(x.doc)), gone = bad.filter(x => drop.has(x.doc));
+    const sh = new Map(); for (const x of keep) for (const [c, n] of x.need) { const s0 = sh.get(c) || { k: n.k, v: 0 }; s0.v += n.v * (x.q - 1); sh.set(c, s0); }
+    const starred = keep.filter(x => x.dte && dsr.get(x.doc) && dsr.get(x.doc) !== d.dsrc);
+    badBox.append(...[
+      h('h4', {}, `⚠ این سندها مواد را فقط برای یک عدد کم کرده‌اند (${keep.length.toLocaleString('fa-IR')})`),
+      h('table', { class: 'lst' }, h('thead', {}, h('tr', {}, ...['شماره ثابت (مبنا)', 'تاریخ', 'محصول', 'تعداد', ''].map(x => h('th', {}, x)))),
+        h('tbody', {}, ...keep.map(x => h('tr', {}, td(String(x.doc)), td(dCell(x), dsr.get(x.doc) ? { title: 'تاریخ از ' + dsr.get(x.doc) } : {}), td(x.name), td(fq(x.q)),
+          td(h('button', { title: 'لازم نیست؛ از لیست و فایل حذف شود', onclick: () => { drop.add(x.doc); drawBad(); } }, '✕')))))),
+      starred.length ? h('p', { class: 'muted' }, `* این سندها ردیف حسابداری (${d.dsrc}) ندارند، پس تاریخشان از جدول دیگری آمد: ` + starred.map(x => `${x.doc} از ${dsr.get(x.doc)}`).join('، ') + ' — با سکان چک کن.') : null,
+      gone.length ? h('details', {}, h('summary', {}, `کنار گذاشته‌شده (${gone.length.toLocaleString('fa-IR')})`),
+        h('div', { class: 'row' }, ...gone.map(x => h('button', { title: 'برگردان', onclick: () => { drop.delete(x.doc); drawBad(); } }, `↩ ${x.doc} · ${x.name}`)))) : null,
+      h('p', { class: 'muted' }, 'راه اصلاح: اول این سندها را در سکان حذف کن، بعد فایل‌های درست را (با همان تاریخ‌ها و مواد ضرب‌شده در تعداد) وارد کن.'),
+      h('div', { class: 'row' }, h('button', { class: 'primary', disabled: !keep.length, onclick: () => { const k = keep.slice(); k.dateErr = bad.dateErr; fixOldBuilds(k); } }, `📦 ساخت فایل‌های درست (ZIP، ${keep.length.toLocaleString('fa-IR')} سند)`)),
+      h('h4', {}, 'کسری مصرف هر ماده (جمع سندهای بالا)'), tbl(['ماده', 'کسری', 'واحد'], [...sh.values()].sort((a, b) => b.v - a.v).map(x => [x.k.name, fq(x.v), x.k.unit1]))].filter(Boolean));
+  }
+  drawBad();
   const dlg = h('div', { class: 'overlay', onclick: e => { if (e.target === dlg) dlg.remove(); } }, h('div', { class: 'mbox' },
     h('div', { class: 'mhead' }, h('b', {}, 'بررسی سندهای تولید قبلی'), h('button', { onclick: () => dlg.remove() }, '✕')),
     h('div', { class: 'mbody' },
       h('p', { class: d.dsrc ? 'muted' : 'bad' }, d.dsrc ? `تاریخ سندها از جدول ${d.dsrc} سکان خوانده شد؛ قبل از حذف، تاریخ یکی دو سند را با خود سکان مقایسه کن.` : 'تاریخ سندها خوانده نشد' + (d.dateErr ? ': ' + d.dateErr : '') + (d.dtry ? ' · ' + Object.entries(d.dtry).map(([k, v]) => k + '=' + v).join('، ') : '')),
       h('p', {}, `${(d.builds || []).length} سند تولید با بیش از یک عدد · ✓ درست: ${ok} · ⚠ مواد برای یک عدد: ${bad.length} · بررسی دستی: ${other.length}`),
-      bad.length ? h('div', {}, h('h4', {}, '⚠ این سندها مواد را فقط برای یک عدد کم کرده‌اند'), tbl(['شماره ثابت (مبنا)', ...ncols.map(ncLabel), 'تاریخ', 'محصول', 'تعداد'], bad.map(x => [x.doc, ...numCells(x.doc), dCell(x), x.name, fq(x.q)])),
-        [...dsr.values()].some(v => v !== d.dsrc) ? h('p', { class: 'muted' }, '* تاریخ از جدول دیگری خوانده شده؛ حتماً با سکان چک کن.') : null,
-        h('p', { class: 'muted' }, 'راه اصلاح: اول این سندها را در سکان حذف کن، بعد فایل‌های درست را (با همان تاریخ‌ها و مواد ضرب‌شده در تعداد) وارد کن.'),
-        h('div', { class: 'row' }, h('button', { class: 'primary', onclick: () => fixOldBuilds(bad) }, '📦 ساخت فایل‌های درست (ZIP)')),
-        h('h4', {}, 'کسری مصرف هر ماده (جمع همه سندهای بالا)'), tbl(['ماده', 'کسری', 'واحد'], [...short.values()].sort((a, b) => b.v - a.v).map(x => [x.k.name, fq(x.v), x.k.unit1]))) : h('p', { class: 'ok' }, 'سند اشتباهی پیدا نشد.'),
+      badBox,
       other.length ? h('details', {}, h('summary', {}, `بررسی دستی (${other.length})`), tbl(['شماره ثابت (مبنا)', ...ncols.map(ncLabel), 'محصول', 'تعداد', 'علت'], other.map(x => [x.doc, ...numCells(x.doc), x.name, fq(x.q), x.why]))) : null)));
   document.body.append(dlg);
 }
