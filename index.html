@@ -2049,7 +2049,7 @@ async function checkOldBuilds() {
     const isGone = !!(live && !live.has(doc)), goneOut = () => { if (!gone0.some(g => g.doc === doc)) gone0.push({ doc, name, q, dte: dts.get(doc) || '' }); };
     const oth = o => isGone ? goneOut() : other.push(o);
     if (multi.has(doc)) { oth({ doc, name, q, why: 'چند محصول در یک سند' }); continue; }
-    const rec = recipeByCode(p, +b.code); if (!rec) { oth({ doc, name, q, why: 'فرمول ندارد' }); continue; }
+    const rec = recipeByCode(p, +b.code); if (!rec) { oth({ doc, name, q, why: 'فرمول ندارد', u: used.get(doc), kp, dte: dts.get(doc) || '' }); continue; }
     const res = Core.resolveRecipe(p, rec, false), u = used.get(doc) || new Map();
     const its = res.items.filter(it => it.k && it.qty > 0);
     const need = new Map(); for (const it of its) need.set(+it.k.code, { k: it.k, v: (need.get(+it.k.code)?.v || 0) + it.qty });
@@ -2062,7 +2062,7 @@ async function checkOldBuilds() {
       for (const [c, x] of need) { const s = short.get(c) || { k: x.k, v: 0 }; s.v += x.v * (q - 1); short.set(c, s); }
       continue;
     }
-    oth({ doc, name, q, why: 'مصرف با فرمول فعلی نمی‌خواند (شاید فرمول عوض شده یا دستی ثبت شده)' });
+    oth({ doc, name, q, u, kp, dte: dts.get(doc) || '', rres: { ...res, items: its, product: kp || res.product }, rneed: need, why: 'مصرف با فرمول فعلی نمی‌خواند (شاید فرمول عوض شده یا دستی ثبت شده)' });
   }
   bad.sort((a, b) => a.doc - b.doc); other.sort((a, b) => a.doc - b.doc); bad.dateErr = d.dateErr || '';
   const fq = v => (Math.round(v * 1000) / 1000).toLocaleString('fa-IR');
@@ -2106,6 +2106,45 @@ async function checkOldBuilds() {
     catch (e) { toast('ناموفق: ' + (e.message || e), 1); return null; }
   };
   const td = (c, a) => h('td', a || {}, c);
+  function manualBox() {
+    const nm = c => (kBy.get(+c) || {}).name || 'کد ' + c, short3 = arr => arr.slice(0, 4).join('، ') + (arr.length > 4 ? '، …' : '');
+    const rows = other.map(x => {
+      const u = x.u || new Map(), usedOk = x.kp && u.size && [...u.keys()].every(c => kBy.has(+c));
+      let ratio = null; if (x.rneed && u.size) { const rs = [...x.rneed].filter(([c]) => u.get(c) > 0).map(([c, n]) => u.get(c) / n.v).sort((a, b) => a - b); if (rs.length) ratio = rs[Math.floor(rs.length / 2)]; }
+      let sug = 'leave', why = x.why;
+      if (!x.kp || x.why === 'چند محصول در یک سند') { why = x.why + ' — ابزار نمی‌تواند'; }
+      else if (ratio != null && x.q > 1 && Math.abs(ratio - 1) <= 0.5) { sug = 'used'; why = 'مواد حدوداً برای یک عدد ثبت شده (احتمالاً با فرمول قدیمی)'; }
+      else if (ratio != null && Math.abs(ratio - x.q) <= x.q * 0.3) { why = 'مواد حدوداً برای کل تعداد است؛ احتمالاً درست است'; }
+      else if (!x.rres && usedOk) { why = 'فرمول ندارد؛ خودت تصمیم بگیر'; }
+      return { x, u, usedOk, ratio, sug, why };
+    });
+    const sel = new Map(rows.map(r => [r.x.doc, r.sug]));
+    const box = h('div', { class: 'card' });
+    const draw = () => {
+      box.innerHTML = '';
+      const n = [...sel.values()].filter(v => v !== 'leave').length;
+      box.append(h('h4', {}, `بررسی دستی (${other.length.toLocaleString('fa-IR')})`),
+        h('p', { class: 'muted' }, 'برای هر سند انتخاب کن: «مصرف ثبت‌شده × تعداد» یعنی همان موادی که آن روز ثبت شده، ضرب در تعداد. «فرمول فعلی × تعداد» یعنی با فرمول امروز. پیشنهاد من از قبل انتخاب شده.'),
+        h('table', { class: 'lst' }, h('thead', {}, h('tr', {}, ...['شماره ثابت', 'تاریخ', 'محصول', 'تعداد', 'مصرف ثبت‌شده', 'فرمول فعلی (یک عدد)', 'نظر من', 'کار'].map(t => h('th', {}, t)))),
+          h('tbody', {}, ...rows.map(r => {
+            const x = r.x, s0 = h('select', { onchange: e => { sel.set(x.doc, e.target.value); draw(); } },
+              h('option', { value: 'leave' }, 'رها کن'), r.usedOk ? h('option', { value: 'used' }, 'مصرف ثبت‌شده × تعداد') : null, x.rres ? h('option', { value: 'recipe' }, 'فرمول فعلی × تعداد') : null);
+            s0.value = sel.get(x.doc);
+            return h('tr', {}, ...[x.doc, x.dte ? jOf(x.dte) : '؟', x.name, fq(x.q), short3([...r.u].map(([c, v]) => nm(c) + ' ' + fq(v))), x.rneed ? short3([...x.rneed].map(([c, n0]) => nm(c) + ' ' + fq(n0.v))) : '—', r.why].map(t => h('td', {}, String(t))), h('td', {}, s0));
+          }))),
+        h('div', { class: 'row' }, h('button', { class: 'primary', disabled: !n, onclick: () => {
+          let added = 0;
+          for (const r of rows) { const v = sel.get(r.x.doc), x = r.x; if (v === 'leave' || bad.some(b => b.doc === x.doc)) continue;
+            let res, need;
+            if (v === 'recipe') { res = x.rres; need = x.rneed; }
+            else { const its = [...r.u].map(([c, q0]) => ({ k: kBy.get(+c), qty: q0 })); res = { product: x.kp, items: its }; need = new Map(its.map(it => [+it.k.code, { k: it.k, v: it.qty }])); }
+            bad.push({ doc: x.doc, name: x.name, q: x.q, need, res, dte: x.dte, how: v }); added++; }
+          bad.sort((a, b) => a.doc - b.doc);
+          drawBad(); toast(`${added} سند به لیست اصلاح (بالا) اضافه شد؛ حالا «۱. حذف» و بعد «۲. ساخت فایل‌ها»`);
+        } }, `➕ افزودن ${n.toLocaleString('fa-IR')} سند به لیست اصلاح`)));
+    };
+    draw(); return box;
+  }
   function drawBad() {
     badBox.innerHTML = '';
     if (!bad.length) { badBox.append(h('p', { class: 'ok' }, 'سند اشتباهی پیدا نشد.')); return; }
@@ -2153,7 +2192,7 @@ async function checkOldBuilds() {
           h('div', { class: 'row' }, btn));
       })() : null,
       gone0.length ? h('details', {}, h('summary', {}, `حذف‌شده در سکان / سطل بازیافت (${gone0.length.toLocaleString('fa-IR')}) — کاری لازم نیست`), tbl(['شماره ثابت (مبنا)', 'تاریخ', 'محصول', 'تعداد'], gone0.map(x => [x.doc, x.dte ? jOf(x.dte) : '؟', x.name, fq(x.q)]))) : null,
-      other.length ? h('details', {}, h('summary', {}, `بررسی دستی (${other.length})`), tbl(['شماره ثابت (مبنا)', ...ncols.map(ncLabel), 'محصول', 'تعداد', 'علت'], other.map(x => [x.doc, ...numCells(x.doc), x.name, fq(x.q), x.why]))) : null)));
+      other.length ? manualBox() : null)));
   document.body.append(dlg);
 }
 function recipeByCode(p, code) {
