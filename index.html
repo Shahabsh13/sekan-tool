@@ -1428,7 +1428,7 @@ function askType(db) {
   });
 }
 // ---- settings are kept by SekanBridge on the Sekan computer (one file per database + 10 older versions) ----
-const BR_LATEST = 20; // version of SekanBridge.zip shipped with this app
+const BR_LATEST = 21; // version of SekanBridge.zip shipped with this app
 let BRIDGE_V = 0, PUSH_T = null, SYNC = '';
 let BR = 'http://localhost:8765';
 const BR_PORTS = [8765, 18765, 28765, 47865, 58765];
@@ -2067,17 +2067,33 @@ async function checkOldBuilds() {
   // each found document can be dropped (✕): it leaves the table, the ZIP and the shortfall
   const drop = new Set(), badBox = h('div', {}), diffBox = h('div', {}), delBox = h('div', {}); let lastDel = '';
   async function delDocs(docs) {
-    if (BRIDGE_V < 20) return toast('SekanBridge نسخه ۲۰ لازم است: SekanBridge.zip جدید → install.bat', 1);
+    if (BRIDGE_V < 21) return toast('SekanBridge نسخه ۲۱ لازم است: SekanBridge.zip جدید → install.bat', 1);
     const ans = prompt(`${docs.length} سند تولید از سکان حذف می‌شود (مثل حذف خود سکان: به سطل بازیافت می‌رود) و قبلش از کل دفتر بک‌آپ گرفته می‌شود.\nسکان را ببند یا مطمئن شو کسی با آن کار نمی‌کند.\nبعد از تأیید، پنجره رمز SQL (sa) روی همین کامپیوتر باز می‌شود (شاید پشت مرورگر).\nبرای ادامه عدد ${docs.length} را بنویس:`);
     if (String(ans || '').trim() !== String(docs.length)) return;
     delBox.innerHTML = ''; delBox.append(h('p', { class: 'muted' }, '⏳ منتظر رمز sa و حذف… (پنجره رمز ممکن است پشت مرورگر باشد)'));
     let r; try { r = await (await fetch(`${BR}/delete?db=${encodeURIComponent(p.sekanDb)}&docs=${docs.join(',')}`, { cache: 'no-store' })).json(); } catch (e) { r = { ok: false, error: e.message || String(e) }; }
     delBox.innerHTML = '';
     if (!r.ok) { delBox.append(h('p', { class: 'bad' }, 'حذف انجام نشد: ' + (r.error === 'cancelled' ? 'رمز وارد نشد' : r.error))); return; }
-    const okN = (r.results || []).filter(x => /^ok/.test(x.result)).length, okSet = new Set((r.results || []).filter(x => /^ok/.test(x.result)).map(x => +x.doc));
-    delBox.append(h('p', { class: okN === docs.length ? 'ok' : 'bad' }, `✓ ${okN} از ${docs.length} سند حذف شد (رفت به سطل بازیافت سکان). بک‌آپ: ${r.backup || '؟'}`),
-      okN < docs.length ? tbl(['شماره ثابت', 'نتیجه'], r.results.filter(x => !/^ok/.test(x.result)).map(x => [x.doc, x.result])) : null,
-      h('p', { class: 'muted' }, 'حالا «۲. ساخت فایل‌های درست» را بزن و ZIP را در سکان وارد کن. بعدش در سکان «مرتب کردن اسناد» را بزن.'));
+    const R = r.results || [], okRows = R.filter(x => /^ok/.test(x.result || '')), okN = okRows.length, okSet = new Set(okRows.map(x => +x.doc));
+    const info = new Map(bad.map(x => [+x.doc, x])), fa = v => v == null ? '' : (+v).toLocaleString('fa-IR');
+    const why = t => /^ok/.test(t) ? '✓ حذف شد' : /not a live/.test(t) ? 'رد شد: سند در سکان نبود (قبلاً حذف شده؟)' : /Action/.test(t) ? 'رد شد: سند تولید نیست' : /rollback/.test(t) ? 'برگشت خورد: تعداد ردیف‌ها نخواند، چیزی پاک نشد' : 'خطا، چیزی پاک نشد: ' + t;
+    const rows = R.map(x => { const b = info.get(+x.doc) || {}; return [x.doc, fa(x.docNum), x.dte ? jOf(x.dte) : (b.dte ? jOf(b.dte) : ''), b.name || '', fa(b.q), fa(x.document), fa(x.cardex), fa(x.asnad), fa(x.mablagh), x.at || '', why(x.result || '')]; });
+    const head = ['شماره ثابت', 'شماره سند', 'تاریخ', 'کالای تولیدی', 'تعداد', 'ردیف سند', 'ردیف کاردکس', 'سربرگ', 'مبلغ', 'ساعت', 'نتیجه'];
+    const mb = r.backupSize ? (r.backupSize / 1048576).toFixed(1) + ' MB' : '؟';
+    const txt = ['گزارش حذف گروهی سندهای تولید — ابزار سکان', `دفتر: ${r.db || p.sekanDb}   کاربر SQL: ${r.user || ''}   پایان: ${r.finished || ''}`,
+      `بک‌آپ کامل قبل از حذف: ${r.backup || '؟'} (${mb})`, `نتیجه: ${okN} از ${docs.length} سند حذف شد.`, '',
+      'برای هر سند حذف‌شده، دقیقاً همان کاری که خود سکان موقع حذف می‌کند انجام شد:',
+      '• ردیف‌های سند (Document) → سطل بازیافت (DocumentRecycleBin)', '• ردیف‌های کاردکس انبار (Trans_Cardex) → Trans_CardexRecycleBin',
+      '• سربرگ سند (Asnad) → AsnadRecycleBin', '• یک ردیف «حذف» در AsnadLog و users_log با نام «ابزار سکان»', '• علامت تغییر در ChangeDocument (برای محاسبه‌ی دوباره‌ی سکان)',
+      '• جدول‌های BuildedGoods و UsedGoods دست نخورد (خود سکان هم دست نمی‌زند)', '• هر سند در یک تراکنش جدا؛ اگر تعداد ردیف‌ها نمی‌خواند، همان سند برگشت می‌خورد', '',
+      head.join('\t'), ...rows.map(x => x.join('\t')), '', 'قدم بعد: فایل‌های درست (ZIP) را وارد کن، بعد در سکان «مرتب کردن اسناد».'].join('\r\n');
+    const save = () => download(`${r.db || p.sekanDb}_گزارش_حذف_${(r.started || '').replace(/\W/g, '')}.txt`, '\ufeff' + txt, 'text/plain;charset=utf-8');
+    save();
+    delBox.append(h('p', { class: okN === docs.length ? 'ok' : 'bad' }, `✓ ${okN} از ${docs.length} سند حذف شد (رفت به سطل بازیافت سکان). بک‌آپ: ${r.backup || '؟'} (${mb})`),
+      h('p', { class: 'muted' }, 'برای هر سند: ردیف‌های سند و کاردکس و سربرگ به سطل بازیافت رفت، یک «حذف» در لاگ سکان با نام «ابزار سکان» ثبت شد. مواد و کالای تولید (BuildedGoods/UsedGoods) دست نخورد.'),
+      tbl(head, rows),
+      h('div', { class: 'row' }, h('button', { onclick: save }, '📄 دانلود دوباره‌ی گزارش')),
+      h('p', { class: 'muted' }, 'گزارش هم خودکار دانلود شد. حالا «۲. ساخت فایل‌های درست» را بزن و ZIP را در سکان وارد کن. بعدش در سکان «مرتب کردن اسناد» را بزن.'));
     for (const x of bad) if (!okSet.has(x.doc) && !drop.has(x.doc)) drop.add(x.doc); // ZIP only for the ones really deleted
     drawBad();
   }
