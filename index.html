@@ -1428,7 +1428,7 @@ function askType(db) {
   });
 }
 // ---- settings are kept by SekanBridge on the Sekan computer (one file per database + 10 older versions) ----
-const BR_LATEST = 19; // version of SekanBridge.zip shipped with this app
+const BR_LATEST = 20; // version of SekanBridge.zip shipped with this app
 let BRIDGE_V = 0, PUSH_T = null, SYNC = '';
 let BR = 'http://localhost:8765';
 const BR_PORTS = [8765, 18765, 28765, 47865, 58765];
@@ -2065,7 +2065,22 @@ async function checkOldBuilds() {
   const fq = v => (Math.round(v * 1000) / 1000).toLocaleString('fa-IR');
   const tbl = (head, rows) => h('table', { class: 'lst' }, h('thead', {}, h('tr', {}, ...head.map(x => h('th', {}, x)))), h('tbody', {}, ...rows.map(r => h('tr', {}, ...r.map(c => h('td', {}, String(c)))))));
   // each found document can be dropped (✕): it leaves the table, the ZIP and the shortfall
-  const drop = new Set(), badBox = h('div', {}), diffBox = h('div', {}); let lastDel = '';
+  const drop = new Set(), badBox = h('div', {}), diffBox = h('div', {}), delBox = h('div', {}); let lastDel = '';
+  async function delDocs(docs) {
+    if (BRIDGE_V < 20) return toast('SekanBridge نسخه ۲۰ لازم است: SekanBridge.zip جدید → install.bat', 1);
+    const ans = prompt(`${docs.length} سند تولید از سکان حذف می‌شود (مثل حذف خود سکان: به سطل بازیافت می‌رود) و قبلش از کل دفتر بک‌آپ گرفته می‌شود.\nسکان را ببند یا مطمئن شو کسی با آن کار نمی‌کند.\nبعد از تأیید، پنجره رمز SQL (sa) روی همین کامپیوتر باز می‌شود (شاید پشت مرورگر).\nبرای ادامه عدد ${docs.length} را بنویس:`);
+    if (String(ans || '').trim() !== String(docs.length)) return;
+    delBox.innerHTML = ''; delBox.append(h('p', { class: 'muted' }, '⏳ منتظر رمز sa و حذف… (پنجره رمز ممکن است پشت مرورگر باشد)'));
+    let r; try { r = await (await fetch(`${BR}/delete?db=${encodeURIComponent(p.sekanDb)}&docs=${docs.join(',')}`, { cache: 'no-store' })).json(); } catch (e) { r = { ok: false, error: e.message || String(e) }; }
+    delBox.innerHTML = '';
+    if (!r.ok) { delBox.append(h('p', { class: 'bad' }, 'حذف انجام نشد: ' + (r.error === 'cancelled' ? 'رمز وارد نشد' : r.error))); return; }
+    const okN = (r.results || []).filter(x => /^ok/.test(x.result)).length, okSet = new Set((r.results || []).filter(x => /^ok/.test(x.result)).map(x => +x.doc));
+    delBox.append(h('p', { class: okN === docs.length ? 'ok' : 'bad' }, `✓ ${okN} از ${docs.length} سند حذف شد (رفت به سطل بازیافت سکان). بک‌آپ: ${r.backup || '؟'}`),
+      okN < docs.length ? tbl(['شماره ثابت', 'نتیجه'], r.results.filter(x => !/^ok/.test(x.result)).map(x => [x.doc, x.result])) : null,
+      h('p', { class: 'muted' }, 'حالا «۲. ساخت فایل‌های درست» را بزن و ZIP را در سکان وارد کن. بعدش در سکان «مرتب کردن اسناد» را بزن.'));
+    for (const x of bad) if (!okSet.has(x.doc) && !drop.has(x.doc)) drop.add(x.doc); // ZIP only for the ones really deleted
+    drawBad();
+  }
   const snapCall = async (op, docs) => {
     if (BRIDGE_V < (op === 'inspect' ? 19 : 18)) { toast('SekanBridge جدید لازم است: SekanBridge.zip جدید → install.bat', 1); return null; }
     try { const r = await (await fetch(`${BR}/${op}?db=${encodeURIComponent(p.sekanDb)}&docs=${docs.join(',')}&doc=${docs[0]}`, { cache: 'no-store' })).json(); if (!r.ok) throw new Error(r.error || '؟'); return r; }
@@ -2087,7 +2102,10 @@ async function checkOldBuilds() {
       gone.length ? h('details', {}, h('summary', {}, `کنار گذاشته‌شده (${gone.length.toLocaleString('fa-IR')})`),
         h('div', { class: 'row' }, ...gone.map(x => h('button', { title: 'برگردان', onclick: () => { drop.delete(x.doc); drawBad(); } }, `↩ ${x.doc} · ${x.name}`)))) : null,
       h('p', { class: 'muted' }, 'راه اصلاح: اول این سندها را در سکان حذف کن، بعد فایل‌های درست را (با همان تاریخ‌ها و مواد ضرب‌شده در تعداد) وارد کن.'),
-      h('div', { class: 'row' }, h('button', { class: 'primary', disabled: !keep.length, onclick: () => { const k = keep.slice(); k.dateErr = bad.dateErr; fixOldBuilds(k); } }, `📦 ساخت فایل‌های درست (ZIP، ${keep.length.toLocaleString('fa-IR')} سند)`)),
+      h('div', { class: 'row' },
+        h('button', { class: 'bad', disabled: !keep.length, onclick: () => delDocs(keep.map(x => x.doc)) }, `🗑 ۱. حذف این ${keep.length.toLocaleString('fa-IR')} سند از سکان`),
+        h('button', { class: 'primary', disabled: !keep.length, onclick: () => { const k = keep.slice(); k.dateErr = bad.dateErr; fixOldBuilds(k); } }, `📦 ۲. ساخت فایل‌های درست (ZIP، ${keep.length.toLocaleString('fa-IR')} سند)`)),
+      delBox,
       h('details', {}, h('summary', {}, '🧪 حذف گروهی از سکان (مرحله یادگیری)'),
         h('p', { class: 'muted' }, 'اول باید ببینیم سکان موقع حذف یک سند دقیقاً چه چیزهایی را پاک یا به سطل منتقل می‌کند. این مرحله چیزی را حذف نمی‌کند؛ فقط می‌خواند.'),
         h('ol', {}, h('li', {}, '«۱. عکس قبل» را بزن.'), h('li', {}, `در خود سکان فقط یکی از سندهای بالا را حذف کن (مثلاً ${keep[0] ? keep[0].doc : '…'}).`), h('li', {}, '«۲. مقایسه» را بزن.'), h('li', {}, '«۳. فایل جزئیات» را بزن و فایلی که دانلود می‌شود را برای Hark بفرست.')),
