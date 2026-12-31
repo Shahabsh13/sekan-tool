@@ -2020,7 +2020,7 @@ async function fixOldBuilds(bad) {
     const zip = new JSZip(); let i = 0, u = base.use;
     for (const x of ok) {
       const g = x.dte.slice(0, 10).split('-').map(Number), nums = { doc: base.doc + i, buildId: base.build + i, useId: u };
-      zip.file(`${safe(filePrefix())}_MixBuildFrmBuild1_اصلاح_سند${x.doc}_${safe(x.name)}_${x.q}.Foxml`, Core.buildProd(x.res, x.q, { ...nums, access: Core.nowStamp() }, g, false));
+      zip.file(`${safe(filePrefix())}_MixBuildFrmBuild1_${safe(Core.jLabel(Core.g2j(g[0], g[1], g[2])))}_اصلاح_سند${x.doc}_${safe(x.name)}_${x.q}.Foxml`, Core.buildProd(x.res, x.q, { ...nums, access: Core.nowStamp() }, g, false));
       i++; u += x.res.items.length;
     }
     download(`${safe(filePrefix())}_اصلاح_تولیدهای_قبلی.zip`, await zip.generateAsync({ type: 'blob' }));
