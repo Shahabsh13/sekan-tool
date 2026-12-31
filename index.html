@@ -1428,7 +1428,7 @@ function askType(db) {
   });
 }
 // ---- settings are kept by SekanBridge on the Sekan computer (one file per database + 10 older versions) ----
-const BR_LATEST = 21; // version of SekanBridge.zip shipped with this app
+const BR_LATEST = 22; // version of SekanBridge.zip shipped with this app
 let BRIDGE_V = 0, PUSH_T = null, SYNC = '';
 let BR = 'http://localhost:8765';
 const BR_PORTS = [8765, 18765, 28765, 47865, 58765];
@@ -2067,10 +2067,10 @@ async function checkOldBuilds() {
   // each found document can be dropped (✕): it leaves the table, the ZIP and the shortfall
   const drop = new Set(), badBox = h('div', {}), diffBox = h('div', {}), delBox = h('div', {}); let lastDel = '';
   async function delDocs(docs) {
-    if (BRIDGE_V < 21) return toast('SekanBridge نسخه ۲۱ لازم است: SekanBridge.zip جدید → install.bat', 1);
-    const ans = prompt(`${docs.length} سند تولید از سکان حذف می‌شود (مثل حذف خود سکان: به سطل بازیافت می‌رود) و قبلش از کل دفتر بک‌آپ گرفته می‌شود.\nسکان را ببند یا مطمئن شو کسی با آن کار نمی‌کند.\nبعد از تأیید، پنجره رمز SQL (sa) روی همین کامپیوتر باز می‌شود (شاید پشت مرورگر).\nبرای ادامه عدد ${docs.length} را بنویس:`);
+    if (BRIDGE_V < 22) return toast('SekanBridge نسخه ۲۲ لازم است: SekanBridge.zip جدید → install.bat', 1);
+    const ans = prompt(`${docs.length} سند تولید از سکان حذف می‌شود (مثل حذف خود سکان: به سطل بازیافت می‌رود) و قبلش از کل دفتر بک‌آپ گرفته می‌شود.\nسکان را ببند یا مطمئن شو کسی با آن کار نمی‌کند.\nبعد از تأیید، پنجره‌ی «Sekan tool - SQL admin login» روی همه‌ی پنجره‌ها باز می‌شود (در نوار وظیفه هم هست). اگر ۳ دقیقه رمز ندهی، خودش لغو می‌شود.\nبرای ادامه عدد ${docs.length} را بنویس:`);
     if (String(ans || '').trim() !== String(docs.length)) return;
-    delBox.innerHTML = ''; delBox.append(h('p', { class: 'muted' }, '⏳ منتظر رمز sa و حذف… (پنجره رمز ممکن است پشت مرورگر باشد)'));
+    delBox.innerHTML = ''; delBox.append(h('p', { class: 'muted' }, '⏳ منتظر رمز sa و حذف… (پنجره‌ی رمز روی صفحه یا در نوار وظیفه است؛ بعد از ۳ دقیقه خودش لغو می‌شود)'));
     let r; try { r = await (await fetch(`${BR}/delete?db=${encodeURIComponent(p.sekanDb)}&docs=${docs.join(',')}`, { cache: 'no-store' })).json(); } catch (e) { r = { ok: false, error: e.message || String(e) }; }
     delBox.innerHTML = '';
     if (!r.ok) { delBox.append(h('p', { class: 'bad' }, 'حذف انجام نشد: ' + (r.error === 'cancelled' ? 'رمز وارد نشد' : r.error))); return; }
